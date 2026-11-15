@@ -20,7 +20,8 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0d1a">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Crect width=%2240%22 height=%2240%22 rx=%2210%22 fill=%22%233e63dd%22/%3E%3Cpath d=%22M7 12.5Q13.5 10 20 13v17q-6.5-3-13-.5Z%22 fill=%22%23fff%22/%3E%3Cpath d=%22M33 12.5Q26.5 10 20 13v17q6.5-3 13-.5Z%22 fill=%22%23dfe6fd%22/%3E%3Cpath d=%22M22.5 26.5h3v-3.5h3v-3.5h3v8%22 fill=%22none%22 stroke=%22%233e63dd%22 stroke-width=%222.4%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2231.5%22 cy=%2216%22 r=%222%22 fill=%22%23ffcc4d%22/%3E%3C/svg%3E">
 <script>try { var t = localStorage.getItem("stust_theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="style.css?v=f3bb3a26">
+<link rel="stylesheet" href="style.css?v=18dd56d7">
+<noscript><style>.boot{display:none}</style></noscript>
 </head>
 <body>
 <div id="app">
@@ -38,7 +39,7 @@
     </div>
   </aside>
   <div id="line-tip" class="hidden" role="note"></div>
-  <main id="main"></main>
+  <main id="main"><p class="boot">載入中…</p><noscript><div class="boot-fail"><h2>需要 JavaScript</h2><p>這個網站要開啟 JavaScript 才能使用。在 LINE 裡打開的話，請改用手機的瀏覽器開啟。</p></div></noscript></main>
 </div>
 
 <!-- 圖片燈箱 -->
@@ -46,9 +47,27 @@
   <button id="lb-close" title="關閉 (Esc)" aria-label="關閉" data-ic="x"></button>
   <button id="lb-prev" title="上一張 (←)" aria-label="上一張" data-ic="chev-l"></button>
   <button id="lb-next" title="下一張 (→)" aria-label="下一張" data-ic="chev-r"></button>
+  <a id="lb-open" target="_blank" rel="noopener"></a>
   <div id="lb-cap"></div>
 </div>
 
+<script>
+  // 載入提示:data.js / app.js 真的載入失敗(onerror)→ 立刻「載入失敗」;15 秒還沒畫面 → 只說「還在下載」(慢網路常見),資料到了 app.js 照樣蓋掉
+  (function () {
+    var u = location.href.split("#"), ext = u[0] + (u[0].indexOf("?") < 0 ? "?" : "&") + "openExternalBrowser=1" + (u[1] ? "#" + u[1] : "");
+    function bootBox(cls, role, title, text) {
+      var m = document.getElementById("main"); if (!m) return;
+      m.innerHTML = '<div class="' + cls + '" role="' + role + '"><h2>' + title + "</h2><p>" + text + "</p>" +
+        '<p class="bf-acts"><button type="button" onclick="location.reload()">重新整理</button><a href="' + ext.replace(/"/g, "%22") + '">用瀏覽器開</a></p></div>';
+    }
+    window.stustBootFail = function () {
+      bootBox("boot-fail", "alert", "載入失敗", "網路中斷或檔案沒有下載成功。請重新整理；在 LINE 裡打開的話，改用瀏覽器開會比較穩。");
+    };
+    setTimeout(function () {
+      if (document.querySelector("#main .boot")) bootBox("boot-wait", "status", "資料還在下載，請稍候", "網路比較慢時要等久一點，下載完成會自動顯示，不用重新整理。");
+    }, 15000);
+  })();
+</script>
 <script>
   window.MathJax = {
     tex: { inlineMath: [["$", "$"], ["\\(", "\\)"]], displayMath: [["$$", "$$"], ["\\[", "\\]"]], processEscapes: true },
@@ -58,7 +77,7 @@
 </script>
 <script src="mathjax-tex-svg.js?v=d4295dc3" id="MathJax-script" async></script>
 <script src="marked.min.js?v=3e7e7d7f"></script>
-<script src="data.js?v=b3f16d2d"></script>
-<script src="app.js?v=b04801f4"></script>
+<script src="data.js?v=e8aae043" onerror="stustBootFail()"></script>
+<script src="app.js?v=21cd8a26" onerror="stustBootFail()"></script>
 </body>
 </html>

@@ -110,7 +110,12 @@
     boxes.forEach(xsHint);
   }
   document.addEventListener("scroll", function (e) { var t = e.target; if (t.matches && t.matches(".mx-x, mjx-container") && t.closest(XS)) xsHint(t); }, true);
-  window.addEventListener("resize", function () { xsScan(document.getElementById("main")); });
+  // 寬度變了才重量公式;iOS 捲動時網址列伸縮只改高度,也會一直觸發 resize
+  var rzW = document.documentElement.clientWidth, rzT;
+  window.addEventListener("resize", function () {
+    clearTimeout(rzT);
+    rzT = setTimeout(function () { var w = document.documentElement.clientWidth; if (w === rzW) return; rzW = w; xsScan(document.getElementById("main")); }, 150);
+  });
   // 只排版捲到畫面附近的區塊(其餘標 tex2jax_ignore 先跳過);after(el) 在該區塊排完後呼叫
   function typesetLazy(root, sel, after) {
     var els = [].slice.call(root.querySelectorAll(sel));
@@ -212,7 +217,11 @@
   var LB = { list: [], idx: 0 };
   var lb = document.getElementById("lightbox"), lbImg = document.createElement("img"), lbCap = document.getElementById("lb-cap");
   lbImg.id = "lb-img"; lbImg.alt = ""; lb.insertBefore(lbImg, document.getElementById("lb-next"));  // 開燈箱才設 src(HTML 裡不放沒有 src 的 <img>)
-  function lbShow() { var it = LB.list[LB.idx]; if (!it) return; lbImg.src = it.url; lbImg.alt = it.caption || ""; lbCap.textContent = (it.caption ? it.caption + " — " : "") + (it.src || "") + (it.page ? " p." + it.page : "") + "  (" + (LB.idx + 1) + "/" + LB.list.length + ")"; }
+  var lbOpen = document.getElementById("lb-open"); lbOpen.innerHTML = ico("ext") + "開原圖";   // 新分頁看原尺寸(手機燈箱裡的相圖小字看不清)
+  function lbShow() { var it = LB.list[LB.idx]; if (!it) return; var n = LB.list.length; lb.classList.toggle("single", n < 2);
+    lbImg.src = it.url; lbImg.alt = it.caption || ""; lbOpen.href = it.url;
+    lbCap.textContent = [it.caption, ((it.src || "") + (it.page ? " p." + it.page : "")).trim()].filter(Boolean).join(" — ") + (n > 1 ? "  (" + (LB.idx + 1) + "/" + n + ")" : "");   // 空的部分不留破折號,單張不顯示 (1/1)
+  }
   function openLB(list, idx, back) { LB.list = list; LB.idx = idx; LB.back = back || document.activeElement; lb.classList.remove("hidden"); lbShow(); document.getElementById("lb-close").focus(); }
   function closeLB() { lb.classList.add("hidden"); lbImg.removeAttribute("src"); if (LB.back && LB.back.focus) LB.back.focus(); LB.back = null; }  // 焦點還給點開燈箱的元素
   function lbStep(d) { if (!LB.list.length) return; LB.idx = (LB.idx + d + LB.list.length) % LB.list.length; lbShow(); }
@@ -284,6 +293,10 @@
 
   var LOGO = (document.querySelector(".brand .logo") || {}).outerHTML || "";  // 與側欄同一份 SVG
   function renderHome() {
+    if (!D.courses.length) {   // data.js 沒載到(逾時或被擋):跟 index.html 的 15 秒提示同一段訊息
+      if (window.stustBootFail) window.stustBootFail(); else main.innerHTML = '<div class="boot-fail" role="alert"><h2>載入失敗</h2><p>請重新整理。</p></div>';
+      return;
+    }
     main.innerHTML =
       '<header class="chead"><h1 class="home-h1"><span class="hk">' + LOGO + 'st</span>ust<b>class</b> 互動學習網站</h1><p class="sub">' + ["六門課程", "學習路徑", "原教材例題專業詳解", "術語註釋", "互動測驗"].map(function (t) { return '<span class="nw">' + t + "</span>"; }).join(" · ") + '</p></header>' +
       '<div class="cards">' + D.courses.map(function (c) {
@@ -340,13 +353,14 @@
       else if (t === "mat") tabc.innerHTML = tabMat(c);
       else { tabc.innerHTML = tabSteps(c); bindSteps(c, arg); typeset(tabc); }
     }
-    bar.addEventListener("click", function (e) { var b = e.target.closest(".tab"); if (b) show(b.dataset.t); });
-    bar.addEventListener("keydown", function (e) {   // 分頁列:← → Home End 換分頁(tablist 的慣例)
+    // 點到已選中的分頁不重畫:否則 /notes/3 會畫回第 0 篇、網址卻還是 /notes/3(筆記換篇只改網址,不改 arg)
+    bar.addEventListener("click", function (e) { var b = e.target.closest(".tab"); if (b && b.dataset.t !== tab) show(b.dataset.t); });
+    bar.addEventListener("keydown", function (e) {   // 分頁列:← → Home End 只移焦點,Enter/Space(button 原生 click)才切換(手動啟用,不會每按一下就重畫和重排公式)
       var bs = [].slice.call(bar.querySelectorAll(".tab")), i = bs.indexOf(document.activeElement), j;
       if (i < 0) return;
       j = e.key === "ArrowRight" ? (i + 1) % bs.length : e.key === "ArrowLeft" ? (i - 1 + bs.length) % bs.length : e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1 : -1;
       if (j < 0) return;
-      e.preventDefault(); bs[j].focus(); show(bs[j].dataset.t);
+      e.preventDefault(); bs[j].focus();
     });
     bar.addEventListener("scroll", tabMore);
     show(tab);
@@ -649,7 +663,7 @@
       var st = cont.querySelector('.step[data-i="' + i + '"]'), body = document.getElementById("sb" + i); if (!st) return;
       if (!body.innerHTML) fill(body, i);
       body.classList.remove("collapsed"); setExp(i, true);
-      st.scrollIntoView({ behavior: "smooth", block: "start" });
+      st.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     }
     cont.addEventListener("click", function (e) {
       var go = e.target.closest("[data-go]");
@@ -816,8 +830,17 @@
     copyText(t);   // 備援:若網站沒吃到預填,直接貼上即可
     window.open(url, "_blank", "noopener");
   }
+  // 題目、詳解裡的圖(相圖等):可用 Tab 選到,Enter / Space / 點擊開燈箱
+  var ZOOM_IMG = ".prob-orig img, .prob-q img, .prob-sol img";
+  function zoomImgs(root) {
+    [].forEach.call(root.querySelectorAll(".prob-q img, .prob-sol img"), function (im) {
+      if (im.hasAttribute("tabindex")) return;
+      im.tabIndex = 0; im.setAttribute("role", "button"); im.setAttribute("aria-label", "放大" + (im.alt ? ":" + im.alt : "圖片"));
+    });
+  }
   function bindProblems(root, c) {
     if (!root || root._probBound) return; root._probBound = true;
+    zoomImgs(root);
     root.addEventListener("change", function (e) {
       var g = e.target.closest("input[data-got]"); if (!g) return;
       var card = g.closest(".prob"); setProbGot(c.id, card.dataset.pid, g.checked); card.classList.toggle("got", g.checked);
@@ -835,17 +858,17 @@
         b.querySelector(".hcnt").textContent = n + "/" + hs.length;
         if (n >= hs.length) b.classList.add("on");
       }
-      else if (act === "sol") { var so = tog(".prob-sol"); if (so && !so.innerHTML) { so.innerHTML = probSolHtml(p); typeset(so).then(function () { annotateTerms(so.querySelector(".markdown-body"), c); }); } }
+      else if (act === "sol") { var so = tog(".prob-sol"); if (so && !so.innerHTML) { so.innerHTML = probSolHtml(p); zoomImgs(so); typeset(so).then(function () { annotateTerms(so.querySelector(".markdown-body"), c); }); } }
       else if (act === "orig") tog(".prob-orig");
       else if (act === "claude" || act === "chatgpt") askAI(act, c, p, f.si);
       else if (act === "copy") copyText(aiPrompt(c, p, f.si), b);
     });
     root.addEventListener("click", function (e) {
-      var im = e.target.closest(".prob-orig img"); if (!im) return;
-      openLB([{ url: im.getAttribute("src"), caption: "原題頁", src: "", page: 0 }], 0, im);   // 關燈箱後焦點回到這張圖
+      var im = e.target.closest(ZOOM_IMG); if (!im) return;
+      openLB([{ url: im.getAttribute("src"), caption: im.closest(".prob-orig") ? "原題頁" : im.alt, src: "", page: 0 }], 0, im);   // 關燈箱後焦點回到這張圖
     });
     root.addEventListener("keydown", function (e) {
-      var im = e.target.closest && e.target.closest(".prob-orig img");
+      var im = e.target.closest && e.target.closest(ZOOM_IMG);
       if (im && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); im.click(); }
     });
   }
@@ -1269,7 +1292,10 @@
     if (raw && sidebar.classList.contains("open")) setMenu(true, true);  // 手機:抽屜只留搜尋框;字刪光也維持,直到關閉
     if (q.length < 2) { if (inSearch) render(); return; }    // 字數不足:只還原頁面,不關抽屜
     if (!sidx) buildIndex();
-    if (!inSearch) window.scrollTo(0, 0);  // 從頁面中段開始打字:捲回頂端看得到「搜尋:」標題
+    if (!inSearch) {
+      window.scrollTo(0, 0);  // 從頁面中段開始打字:捲回頂端看得到「搜尋:」標題
+      [].forEach.call(document.querySelectorAll(".cnav.active"), function (a) { a.classList.remove("active"); });  // 搜尋結果不屬於任何一課;離開搜尋時 render() → highlight() 會補回
+    }
     inSearch = true;
     var alt = TEX_ALIAS[q] || "";
     function has(s) { return s.indexOf(q) >= 0 || (alt && s.indexOf(alt) >= 0); }
@@ -1496,7 +1522,8 @@
     t.content.querySelectorAll("*").forEach(function (n) {
       for (var i = n.attributes.length - 1; i >= 0; i--) {
         var a = n.attributes[i];
-        if (/^on/i.test(a.name) || /^\s*(javascript|data):/i.test(a.value)) n.removeAttribute(a.name);
+        // 瀏覽器解析網址時會略過空白與控制字元(java&#9;script: 一樣會執行),所以先去掉再比對
+        if (/^on/i.test(a.name) || /^(javascript|vbscript|data):/i.test(a.value.replace(/[\s\x00-\x1f\x7f]+/g, ""))) n.removeAttribute(a.name);
       }
       if (n.tagName === "A") { n.target = "_blank"; n.rel = "noopener"; }
     });

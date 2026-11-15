@@ -8,6 +8,7 @@
   --ok:#16a34a; --ok-soft:#ecfaf1; --ok-line:#b4e5c6; --ok-ink:#17643a;
   --warn:#d97706; --warn-soft:#fff8eb; --warn-line:#f3d79f; --warn-ink:#8a4b0b;
   --mark:#ffd84d;
+  --mask:rgba(2,6,23,.55); --drawer-edge:var(--side-line);  /* 手機選單抽屜的遮罩與底緣 */
   --bad:#dc2626; --bad-soft:#fef2f2; --bad-line:#f9c9c9; --bad-ink:#9b1c1c;
   --side:#121426; --side-2:#1b1e36; --side-line:#272b4a; --side-active:rgba(142,164,255,.16);
   --side-text:#d6dae2; --side-muted:#8e97a9; --side-accent:#8ea4ff;
@@ -28,6 +29,7 @@
     --ok:#3ccf8e; --ok-soft:#10241b; --ok-line:#1f4a35; --ok-ink:#7ee2b3;
     --warn:#f2b445; --warn-soft:#271f10; --warn-line:#56421a; --warn-ink:#f6cd7c;
     --mark:#6b5312;
+    --mask:rgba(0,0,0,.78); --drawer-edge:#4a5384;  /* 深色頁面上遮罩要更深、抽屜底緣要看得到 */
     --bad:#f47b7b; --bad-soft:#2a1516; --bad-line:#5a2629; --bad-ink:#f9a8a8;
     --side:#0c0d1a; --side-2:#171a30; --side-line:#232745; --side-active:rgba(142,164,255,.18);
     --pre-bg:#0a0c10; --tip-bg:#232836;
@@ -44,6 +46,7 @@
   --ok:#3ccf8e; --ok-soft:#10241b; --ok-line:#1f4a35; --ok-ink:#7ee2b3;
   --warn:#f2b445; --warn-soft:#271f10; --warn-line:#56421a; --warn-ink:#f6cd7c;
   --mark:#6b5312;
+  --mask:rgba(0,0,0,.78); --drawer-edge:#4a5384;
   --bad:#f47b7b; --bad-soft:#2a1516; --bad-line:#5a2629; --bad-ink:#f9a8a8;
   --side:#0c0d1a; --side-2:#171a30; --side-line:#232745; --side-active:rgba(142,164,255,.18);
   --pre-bg:#0a0c10; --tip-bg:#232836;
@@ -90,7 +93,7 @@ a{color:var(--accent-ink)}
 .chead .sub{color:var(--muted);margin:0;font-size:15px}
 .nw{white-space:nowrap}
 .crumb{font-size:13px;color:var(--faint);margin-bottom:8px}
-.crumb a{color:var(--muted);text-decoration:none}
+.crumb a{color:var(--muted);text-decoration:none;display:inline-block;padding:12px 8px;margin:-12px -8px}  /* 觸控範圍 44px,版面不變 */
 .crumb a:hover{color:var(--accent-ink)}
 .lead{font-size:15.5px;line-height:1.75;color:var(--text-2);background:var(--accent-soft);padding:16px 20px;border-radius:var(--r);border:1px solid var(--accent-line);margin:0 0 14px;box-shadow:var(--shadow-sm)}
 
@@ -162,6 +165,8 @@ a{color:var(--accent-ink)}
 .course-head{margin-bottom:16px}
 .cheat{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin:10px 0;box-shadow:var(--shadow-sm)}
 .cheat summary{cursor:pointer;font-weight:600;color:var(--accent-ink);font-size:14px}
+.cheat>summary{min-height:44px;margin:-10px -16px;padding:10px 16px;box-sizing:border-box}  /* 點外框上下留白也會展開 */
+.cheat[open]>summary{margin-bottom:0}
 .cheat summary:hover{color:var(--accent-ink)}
 .cheat[open] summary{color:var(--accent-ink)}
 /* 收合標題:隱藏瀏覽器的三角形,改用 Lucide chevron(關 → 朝右,開 → 朝下) */
@@ -208,6 +213,21 @@ a.btn.ghost:hover{border-color:var(--accent)}
 .noteswrap{display:flex;gap:20px;align-items:flex-start}
 /* 筆記目錄錨點捲過去時標題不被頂部列蓋住(手機 --bar-h) */
 #notebody :is(h1,h2,h3,h4,h5,h6,[id]){scroll-margin-top:calc((var(--bar-h,0px) + 14px) / var(--zoom,1))}
+/* 點目錄錨點後焦點移到標題:不畫藍框,改成短暫底色(標題不是可操作元件) */
+#notebody [tabindex="-1"]:focus{outline:none;border-radius:var(--r-sm);animation:anchor-hit 1.6s ease-out}
+@keyframes anchor-hit{from{background:var(--accent-soft)}to{background:transparent}}
+.boot{color:var(--muted);padding:24px 4px}  /* index.html 的「載入中…」,app.js 第一次畫面就蓋掉 */
+.boot-fail{max-width:560px;margin:24px 0;padding:16px 18px;background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:var(--r);color:var(--text)}
+.boot-fail h2{margin:0 0 6px;font-size:18px;color:var(--warn-ink)}
+.boot-fail p{margin:6px 0;line-height:1.6}
+.bf-acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px!important}
+.bf-acts>*{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:var(--r-sm);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;border:1px solid var(--warn-line);background:var(--surface);color:var(--warn-ink)}
+.bf-acts>button{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* 15 秒還沒畫面:只是慢,不是失敗 → 中性配色,兩個鈕都是次要樣式 */
+.boot-wait{max-width:560px;margin:24px 0;padding:16px 18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);color:var(--text)}
+.boot-wait h2{margin:0 0 6px;font-size:18px;color:var(--accent-ink)}
+.boot-wait p{margin:6px 0;line-height:1.6;color:var(--text-2)}
+.boot-wait .bf-acts>*{border-color:var(--line-2);background:var(--surface);color:var(--text-2);font-weight:500}
 .notelist{flex:0 0 240px;display:flex;flex-direction:column;gap:2px;position:sticky;top:20px}
 .noteitem{text-align:left;background:none;border:1px solid transparent;border-radius:var(--r-sm);padding:8px 12px;cursor:pointer;font-size:13.5px;font-family:inherit;color:var(--text-2);line-height:1.4}
 .noteitem:hover{background:var(--surface);border-color:var(--line)}
@@ -271,11 +291,14 @@ a.btn.ghost:hover{border-color:var(--accent)}
 /* lightbox */
 #lightbox{position:fixed;inset:0;background:rgba(2,6,23,.93);z-index:50;display:flex;align-items:center;justify-content:center}
 #lb-img{max-width:90vw;max-height:86vh;border-radius:6px;box-shadow:0 10px 50px rgba(0,0,0,.6)}
-#lb-close,#lb-prev,#lb-next{position:absolute;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12);color:#fff;border:none;cursor:pointer;border-radius:10px}
+#lb-close,#lb-prev,#lb-next,#lb-open{position:absolute;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12);color:#fff;border:none;cursor:pointer;border-radius:10px}
 #lb-close{top:18px;right:22px;width:44px;height:44px;font-size:20px}
+#lb-open{top:18px;left:22px;height:44px;padding:0 14px;gap:6px;font-size:14px;font-weight:600;text-decoration:none}
+#lb-open .ic{width:17px;height:17px}
 #lb-prev,#lb-next{top:50%;transform:translateY(-50%);width:52px;height:72px;font-size:38px}
 #lb-prev{left:18px}#lb-next{right:18px}
-#lb-close:hover,#lb-prev:hover,#lb-next:hover{background:rgba(255,255,255,.25)}
+#lightbox.single #lb-prev,#lightbox.single #lb-next{display:none}  /* 只有一張圖 */
+#lb-close:hover,#lb-prev:hover,#lb-next:hover,#lb-open:hover{background:rgba(255,255,255,.25)}
 #lb-close .ic{width:22px;height:22px}#lb-prev .ic,#lb-next .ic{width:30px;height:30px}
 #lb-cap{position:absolute;bottom:20px;left:0;right:0;text-align:center;color:#cbd5e1;font-size:13px}
 
@@ -290,9 +313,24 @@ a.btn.ghost:hover{border-color:var(--accent)}
   .brand{display:flex;align-items:center;gap:8px;padding:10px 16px 10px max(16px,env(safe-area-inset-left,0px));font-size:17px}  /* iPhone 橫拿:避開瀏海 */
   .brand .logo{width:28px;height:28px}
   .brand .ver{display:inline;margin:0;font-size:11px}
-  #menu-btn,#search-btn{display:flex;align-items:center;background:none;border:1px solid var(--side-line);color:#fff;line-height:1;padding:8px 10px;margin-right:max(12px,env(safe-area-inset-right,0px));border-radius:var(--r-sm);cursor:pointer}
+  #menu-btn,#search-btn{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;background:none;border:1px solid var(--side-line);color:#fff;line-height:1;padding:8px 10px;margin-right:max(12px,env(safe-area-inset-right,0px));border-radius:var(--r-sm);cursor:pointer}
   #search-btn{margin-left:auto;margin-right:8px}
   #sidebar.searchmode .textsize,#sidebar.searchmode #course-nav{display:none}  /* 搜尋中:抽屜只留搜尋框 */
+  /* 抽屜內容與 LINE 提示避開 iPhone 橫拿的瀏海 */
+  .search-wrap{margin-left:max(16px,env(safe-area-inset-left,0px));margin-right:max(16px,env(safe-area-inset-right,0px))}
+  .textsize{margin-left:max(16px,env(safe-area-inset-left,0px));margin-right:max(16px,env(safe-area-inset-right,0px))}
+  #course-nav{padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+  #line-tip{padding-left:max(14px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+  /* 觸控目標 44px:字級鈕、LINE 提示與 AI 面板的關閉鈕(負 margin 讓列高不變) */
+  .textsize button{min-width:44px;min-height:44px}
+  .pfilter select{min-height:44px}
+  .pf-chk{display:inline-flex;align-items:center;gap:6px;min-height:44px}
+  .noteitem{min-height:44px}
+  .cnav{min-height:44px}
+  .pg-back{display:inline-block;padding:12px 6px;margin:-12px -6px -12px 2px}
+  dt>a[aria-label="延伸閱讀"]{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;margin:-10px 0 -10px -6px;vertical-align:middle}  /* 右邊不用負 margin:在行尾時不會凸出框外 */
+  .lt-x{min-width:44px;min-height:44px;justify-content:center;margin:-11px -8px -11px 0}
+  .tt-x{min-width:44px;min-height:44px;align-items:center;justify-content:center;margin:-10px -10px -10px 0}
   #side-panel{display:none;overflow:auto;padding-bottom:6px}
   #sidebar.open #side-panel{display:flex}
   #sidebar.open:not(.searchmode) #menu-btn,#sidebar.open.searchmode #search-btn{background:var(--side-2)}
@@ -300,11 +338,11 @@ a.btn.ghost:hover{border-color:var(--accent)}
   /* 主內容 */
   #main{padding:16px max(14px,env(safe-area-inset-right,0px)) calc(92px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px))}
   /* 選單抽屜:遮罩蓋住頁面(在側欄 z-index 40 之下),開著時背景不捲 */
-  #drawer-mask{position:fixed;inset:0;z-index:39;background:rgba(2,6,23,.55)}
+  #drawer-mask{position:fixed;inset:0;z-index:39;background:var(--mask)}
   html.menu-lock,html.menu-lock body{overflow:hidden}
   #side-panel{overscroll-behavior:contain}
   html.menu-lock #tutor-btn{visibility:hidden}
-  #sidebar.open:not(.searchmode){border-bottom:1px solid var(--side-line);box-shadow:0 12px 32px rgba(0,0,0,.45)}  /* 抽屜底緣:深色模式下跟遮罩分得開 */
+  #sidebar.open:not(.searchmode){border-bottom:1px solid var(--drawer-edge);box-shadow:0 12px 32px rgba(0,0,0,.45)}  /* 抽屜底緣:深色模式下跟遮罩分得開 */
   .chead{margin-bottom:14px}
   .chead h1{font-size:22px}
   .home-h1 .logo{width:34px;height:34px;vertical-align:-8px;margin-right:9px}
@@ -317,6 +355,8 @@ a.btn.ghost:hover{border-color:var(--accent)}
   /* 步驟標題:標題整行,數量與「完成」在第二行 */
   .step-head{flex-wrap:wrap;gap:8px 10px;padding:12px}
   .step-hb{flex:1 1 100%;gap:10px}
+  .step-chk{min-height:44px;padding:0 10px;margin:-6px 0}  /* 「完成」觸控區 44px,和標題列(點了會收合)分開 */
+  .step-chk input{width:20px;height:20px}
   .step-title{flex:1 1 calc(100% - 44px);font-size:15px}
   .step-meta{display:block;margin:4px 0 0}
   .step-chk{margin-left:40px}
@@ -343,6 +383,7 @@ a.btn.ghost:hover{border-color:var(--accent)}
   #lb-prev,#lb-next{width:40px;height:56px;font-size:30px;top:auto;bottom:16px;transform:none}
   #lb-prev{left:12px}#lb-next{right:12px}
   #lb-close{top:10px;right:10px}
+  #lb-open{top:10px;left:10px}
   #lb-cap{bottom:84px;padding:0 12px}
   .embedwrap iframe{height:70vh}
 }
@@ -378,7 +419,8 @@ a.btn.ghost:hover{border-color:var(--accent)}
 .org{background:var(--surface-2);color:var(--muted);border-color:var(--line)}.org-原教材{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
 .prob .markdown-body{border:none;padding:4px 2px;background:transparent}
 .prob-q.markdown-body p{margin:6px 0}
-.prob-q img,.prob-sol img{max-width:100%;border-radius:var(--r-sm)}
+.prob-q img,.prob-sol img{max-width:100%;border-radius:var(--r-sm);cursor:zoom-in}
+.prob-q img{max-height:min(60vh,480px);width:auto}  /* 相圖:桌機不佔滿整個畫面,點開燈箱看原尺寸 */
 .mjx-nb{white-space:nowrap}  /* 行內公式 + 緊接的標點不拆行 */
 .mjx-nb.mx-b{display:inline-block}  /* 行內公式從行中間開始放不下:整段換到下一行 */
 .mjx-nb.mx-x{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle}  /* 比題卡寬的行內公式:自己左右滑 */
@@ -501,7 +543,7 @@ a.btn.ghost:hover{border-color:var(--accent)}
 #line-tip .lt-t{flex:1}
 .lt-x{flex:none;display:flex;align-items:center;background:none;border:0;color:inherit;padding:4px;margin:-2px 0;border-radius:var(--r-sm);cursor:pointer}
 .lt-x:hover{background:var(--warn-line)}
-.lt-go{display:flex;align-items:center;gap:5px;width:fit-content;margin-top:6px;padding:4px 10px;border:1px solid var(--warn-line);border-radius:var(--r-sm);background:var(--surface);color:var(--warn-ink);font-weight:600;text-decoration:none}
+.lt-go{display:flex;align-items:center;gap:5px;width:fit-content;min-height:44px;box-sizing:border-box;margin-top:6px;padding:4px 14px;border:1px solid var(--warn-line);border-radius:var(--r-sm);background:var(--surface);color:var(--warn-ink);font-weight:600;text-decoration:none}
 .lt-go:hover{background:var(--warn-line)}
 .lt-go .ic{width:15px;height:15px}
 @media (min-width:821px){
@@ -649,3 +691,9 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 }
 .tt-owner{border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--text-2);display:flex;flex-direction:column;gap:8px}
 .tt-owner b{color:var(--accent-ink)}
+
+/* 系統設定「減少動態效果」:關掉動畫與轉場(錨點底色、卡片浮起、抽屜、AI 鈕收合等) */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
+  #notebody [tabindex="-1"]:focus{animation:none}
+}
