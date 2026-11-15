@@ -178,7 +178,7 @@
   [].forEach.call(document.querySelectorAll("[data-ic]"), function (el) { el.innerHTML = ico(el.dataset.ic); });  // index.html 的固定按鈕
   var EXT = " " + ico("ext");  // 外部連結
   // LINE 內建瀏覽器:開的是聊天裡貼的網址,而且 Claude / ChatGPT 的 Google 登入會被擋 → 提示改用預設瀏覽器
-  var IS_LINE = /\bLine\//i.test(navigator.userAgent), LINE_MSG = "在 LINE 裡有些功能受限，點右上角選單 → 用預設瀏覽器開啟";
+  var IS_LINE = /\bLine\//i.test(navigator.userAgent), LINE_MSG = "在 LINE 裡有些功能受限（例如 AI 網站可能無法登入），建議改用手機的瀏覽器開啟";
   // 目前網址加 openExternalBrowser=1(LINE 看到會改用外部瀏覽器開),hash 保留
   function lineExtUrl() { var u = new URL(location.href); u.searchParams.set("openExternalBrowser", "1"); return u.href; }
   (function lineTip() {
@@ -280,8 +280,17 @@
 
   /* ---------- routing ---------- */
   function route() { setMenu(false); render(); }
+  // 網址裡壞掉的 % 編碼(例如 #/c/x/%E0%A4):decodeURIComponent 會丟例外,tutorSync / highlight / renderCourse 都會用到
+  function hashOK() { try { decodeURIComponent(location.hash); return true; } catch (e) { return false; } }
   function render() {  // 重畫目前網址的頁面(不動抽屜;搜尋字數不足時用它還原)
     inSearch = false;
+    if (!hashOK()) history.replaceState(null, "", "#/");
+    var sm = location.hash.match(/^#\/search\/(.*)$/);   // 搜尋結果頁:上一頁回來時把字填回搜尋框再搜一次
+    if (sm) {
+      var sq = decodeURIComponent(sm[1]).trim();
+      if (skey(sq).length >= 2) { tutorSync(); search.value = sq; doSearch(); return; }
+      history.replaceState(null, "", "#/");
+    }
     tutorSync();
     // #/c/<課>/<分頁>/<數字 或 題目 id>/<數字>;第 3 段不是數字就當題目 id(例題深連結)
     var m = location.hash.match(/^#\/c\/([^/]+)(?:\/(\w+))?(?:\/([^/]+))?(?:\/(\d+))?/);
@@ -325,6 +334,7 @@
     if (thesisFor(c)) tabs.push(["thesis", "我的論文"]);
     if (libFor(c).length) tabs.push(["lib", "PI 資料庫（" + libFor(c).length + "）"]);
     
+    if (tab !== "overview" && !tabs.some(function (t) { return t[0] === tab; })) { tab = "steps"; arg = 0; arg2 = pid = null; }
     main.innerHTML =
       '<header class="chead"><div class="crumb"><a href="#/">首頁</a> / ' + c.title + "</div>" +
       "<h1>" + c.title + "</h1><p class='sub'>" + esc(c.subtitle || "") + "</p></header>" +
@@ -341,8 +351,6 @@
       if (cur) { tabc.setAttribute("aria-labelledby", cur.id); tabc.removeAttribute("aria-label"); }
       else { tabc.removeAttribute("aria-labelledby"); tabc.setAttribute("aria-label", t === "overview" ? "課程總覽" : "課程內容"); }
       if ((location.hash.match(/^#\/c\/[^/]+\/(\w+)/) || [])[1] !== t) history.replaceState(null, "", "#/c/" + encodeURIComponent(c.id) + "/" + t);
-      var a = bar.querySelector(".tab.active");
-      if (a && a.offsetLeft + a.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = a.offsetLeft - 24;  // 手機:選中的分頁在畫面外就捲過去
       if (t === "overview") tabc.innerHTML = tabOverview(c);
       else if (t === "notes") { tabc.innerHTML = tabNotes(c, arg); bindNotes(c); typeset(tabc).then(function () { annotateTerms(document.getElementById("notebody"), c); }); }
       else if (t === "quiz") { tabc.innerHTML = tabQuiz(c); bindQuiz(c); }
@@ -352,6 +360,10 @@
       else if (t === "lib") { tabc.innerHTML = tabLib(c); bindLib(c); }
       else if (t === "mat") tabc.innerHTML = tabMat(c);
       else { tabc.innerHTML = tabSteps(c); bindSteps(c, arg); typeset(tabc); }
+      // 手機:選中的分頁在畫面外、或被右側「›」漸層(style.css .tabwrap.more::after,52px)蓋到,就捲到完整露出。
+      // 要在內容畫好之後才算:內容一長頁面出現捲軸,分頁列會變窄
+      var a = bar.querySelector(".tab.active");
+      if (a && a.offsetLeft + a.offsetWidth > bar.scrollLeft + bar.clientWidth - (bar.scrollWidth > bar.clientWidth ? TAB_FADE : 0)) bar.scrollLeft = a.offsetLeft - 24;
     }
     // 點到已選中的分頁不重畫:否則 /notes/3 會畫回第 0 篇、網址卻還是 /notes/3(筆記換篇只改網址,不改 arg)
     bar.addEventListener("click", function (e) { var b = e.target.closest(".tab"); if (b && b.dataset.t !== tab) show(b.dataset.t); });
@@ -1192,7 +1204,7 @@
   }
 
   /* ---------- search ---------- */
-  var sidx = null, inSearch = false;
+  var sidx = null, inSearch = false, preHash = "";
   // 摘要用純文字:去掉 markdown 連結/表格與 $;常見 LaTeX 指令換成 Unicode,不認得的整個刪掉(不留指令名),保留原文大小寫
   var TEX_U = {
     alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "θ", iota: "ι", kappa: "κ",
@@ -1290,7 +1302,15 @@
   function doSearch() {
     var raw = search.value.trim(), q = skey(raw);   // 比對用的 key(見 keyCh)
     if (raw && sidebar.classList.contains("open")) setMenu(true, true);  // 手機:抽屜只留搜尋框;字刪光也維持,直到關閉
-    if (q.length < 2) { if (inSearch) render(); return; }    // 字數不足:只還原頁面,不關抽屜
+    if (q.length < 2) {    // 字數不足:只還原頁面,不關抽屜
+      if (/^#\/search\//.test(location.hash)) history.replaceState(null, "", preHash || "#/");
+      if (inSearch) render();
+      return;
+    }
+    // 結果寫進網址 #/search/<字>:手機點結果再按上一頁,能回到結果。剛進搜尋 push 一筆(上一頁回到原本的頁),之後打字只 replace
+    var sh0 = "#/search/" + encodeURIComponent(raw), cur = location.hash.match(/^#\/search\/(.*)$/);
+    if (!cur) { preHash = location.hash || "#/"; history.pushState(null, "", sh0); }
+    else if (decodeURIComponent(cur[1]) !== raw) history.replaceState(null, "", sh0);
     if (!sidx) buildIndex();
     if (!inSearch) {
       window.scrollTo(0, 0);  // 從頁面中段開始打字:捲回頂端看得到「搜尋:」標題
@@ -1598,9 +1618,11 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && T.open) tutorShow(false); });
 
   // 手機分頁列右邊還有分頁時,顯示漸層＋›
+  var TAB_FADE = 52;   // 和 style.css .tabwrap.more::after 的 width 一致
   function tabMore() { var b = main.querySelector(".tabbar"); if (b) b.parentNode.classList.toggle("more", b.scrollLeft + b.clientWidth < b.scrollWidth - 4); }
   window.addEventListener("resize", tabMore);
   window.addEventListener("hashchange", function () { search.value = ""; copyBoxClose(); route(); });  // 換頁就離開搜尋結果、關手動複製卡
   renderNav();
   route();
+  window.stustAppOK = true;
 })();
