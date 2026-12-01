@@ -167,6 +167,8 @@
     cap: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
     copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
     "chev-l": '<path d="m15 18-6-6 6-6"/>',
+    "arr-l": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    "arr-r": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
     "chev-r": '<path d="m9 18 6-6-6-6"/>',
     "chev-d": '<path d="m6 9 6 6 6-6"/>',
     msg: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
@@ -178,14 +180,15 @@
   [].forEach.call(document.querySelectorAll("[data-ic]"), function (el) { el.innerHTML = ico(el.dataset.ic); });  // index.html 的固定按鈕
   var EXT = " " + ico("ext");  // 外部連結
   // LINE 內建瀏覽器:開的是聊天裡貼的網址,而且 Claude / ChatGPT 的 Google 登入會被擋 → 提示改用預設瀏覽器
-  var IS_LINE = /\bLine\//i.test(navigator.userAgent), LINE_MSG = "在 LINE 裡有些功能受限（例如 AI 網站可能無法登入），建議改用手機的瀏覽器開啟";
+  var IS_LINE = /\bLine\//i.test(navigator.userAgent), LINE_MSG = "在 LINE 裡有些功能受限（例如 AI 網站可能無法登入），建議改用手機的瀏覽器開啟",
+    LINE_TIP = "LINE 內 AI 無法登入";   // 提示列用短句,390px 手機上一行、和按鈕同一列(長句留給「問 AI」選單)
   // 目前網址加 openExternalBrowser=1(LINE 看到會改用外部瀏覽器開),hash 保留
   function lineExtUrl() { var u = new URL(location.href); u.searchParams.set("openExternalBrowser", "1"); return u.href; }
   (function lineTip() {
     var el = document.getElementById("line-tip"), app = document.getElementById("app"), off = false;
     try { off = localStorage.getItem("stust_line_tip") === "off"; } catch (e) {}
     if (!IS_LINE || off || !el) return;
-    el.innerHTML = ico("info") + '<span class="lt-t">' + LINE_MSG + '<a class="lt-go" href="#">' + ico("ext") + " 用瀏覽器開</a></span>" +
+    el.innerHTML = ico("info") + '<span class="lt-t"><span class="lt-m">' + LINE_TIP + '</span><a class="lt-go" href="#">' + ico("ext") + " 用瀏覽器開啟</a></span>" +
       '<button class="lt-x" aria-label="關閉提示">' + ico("x") + "</button>";
     el.classList.remove("hidden"); app.classList.add("line-on");
     var go = el.querySelector(".lt-go"); go.href = lineExtUrl();
@@ -197,7 +200,9 @@
     });
   })();
   // 私人對照的標籤可能自帶 emoji,顯示前拿掉(資料本身不動)
-  function noEmo(s) { return String(s).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]\s*/gu, "").trim(); }
+  // 和 ANCHOR_RE 一樣執行時才建:不支援 u 旗標的舊瀏覽器解析 /…/u 字面整支檔案會失敗;備援用代理對寫同一個範圍
+  var NOEMO_RE; try { NOEMO_RE = new RegExp("[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0F}]\\s*", "gu"); } catch (e) { NOEMO_RE = /(?:\ud83c[\udc00-\udfff]|\ud83d[\udc00-\udfff]|\ud83e[\udc00-\udeff]|[\u2600-\u27bf\u2b00-\u2bff\ufe0f])\s*/g; }
+  function noEmo(s) { return String(s).replace(NOEMO_RE, "").trim(); }
   function byId(id) { for (var i = 0; i < D.courses.length; i++) if (D.courses[i].id === id) return D.courses[i]; return null; }
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
@@ -574,7 +579,7 @@
     (P.sections || []).forEach(function (x, i) { if ((x.steps || []).indexOf(si) >= 0) hit.push([x, i]); });
     if (!hit.length) return "";
     return '<div class="th-link"><div class="th-bt">這章對應你論文的:</div>' + hit.map(function (p) {
-      return '<a href="#/c/' + encodeURIComponent(c.id) + "/thesis/" + p[1] + '"><span class="th-ref">' + esc(p[0].thesisRef || p[0].id) + "</span> " + inl(p[0].concept || "") + " →</a>";
+      return '<a href="#/c/' + encodeURIComponent(c.id) + "/thesis/" + p[1] + '"><span class="th-ref">' + esc(p[0].thesisRef || p[0].id) + "</span> " + inl(p[0].concept || "") + " " + ico("arr-r") + "</a>";
     }).join("") + "</div>";
   }
   /* ---- 延伸資源(雙佐證:GPT 上網搜尋 → Claude 逐筆開頁核對,只收核對通過的項目) ---- */
@@ -614,7 +619,7 @@
     return '<a class="practice-cta" href="#/c/' + encodeURIComponent(c.id) + "/probs/" + si + '">' +
       '<span class="pc-t"><b>讀完了?去例題練習第 ' + s.step + " 章</b>" +
       '<span class="pc-sub">本章 ' + s.problems.length + " 題 · 我會了 " + got + " 題 · 白話翻譯 → 提示 → 詳解</span></span>" +
-      '<span class="pc-go">開始練習 →</span></a>';
+      '<span class="pc-go">開始練習 ' + ico("arr-r") + "</span></a>";
   }
   function stepBodyHtml(c, s, si) {
     var h = "";
@@ -640,8 +645,8 @@
     h += practiceCtaHtml(c, s, si);
     h += embedCtaHtml(c, si);
     h += thesisLinkHtml(c, si);
-    h += '<div class="stepnav">' + (si > 0 ? '<button class="btn ghost" data-go="' + (si - 1) + '">← 上一步</button>' : "<span></span>") +
-      '<button class="btn" data-finish="' + si + '">完成這步' + (si < c.steps.length - 1 ? "，下一步 →" : "") + "</button></div>";
+    h += '<div class="stepnav">' + (si > 0 ? '<button class="btn ghost" data-go="' + (si - 1) + '">' + ico("arr-l") + " 上一步</button>" : "<span></span>") +
+      '<button class="btn" data-finish="' + si + '">完成這步' + (si < c.steps.length - 1 ? "，下一步 " + ico("arr-r") : "") + "</button></div>";
     return h;
   }
   function bindSteps(c, openIdx) {
@@ -905,7 +910,7 @@
     h += '<div id="plist">' + c.steps.map(function (s, i) {
       if (!s.problems || !s.problems.length) return "";
       return '<div class="pgroup" data-si="' + i + '"><h3>第 ' + s.step + " 章 · " + esc(s.title) +
-        ' <a class="pg-back" href="#/c/' + encodeURIComponent(c.id) + "/steps/" + i + '">← 回本章筆記</a></h3>' +
+        ' <a class="pg-back" href="#/c/' + encodeURIComponent(c.id) + "/steps/" + i + '">' + ico("arr-l") + " 回本章筆記</a></h3>" +
         s.problems.map(function (p) { return probCardHtml(c, p, i); }).join("") + "</div>";
     }).join("") + "</div>";
     return h;
@@ -1014,7 +1019,9 @@
   }
   // 筆記目錄的 #錨點:不交給 hashchange(會被當成路由畫回首頁),直接捲到標題
   // 比對用:只留字母與數字(錨點產生器對 emoji、標點、空白的處理不一致,兩邊都去掉才對得上)
-  function anchorKey(t) { return String(t).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); }
+  // \p{} 不能寫成字面:舊版 LINE 內建瀏覽器(iOS 11.3 以前的 WebKit)解析整支 app.js 就 SyntaxError,整站打不開。執行時才建,不支援就用常見文字範圍
+  var ANCHOR_RE; try { ANCHOR_RE = new RegExp("[^\\p{L}\\p{N}]", "gu"); } catch (e) { ANCHOR_RE = /[^0-9a-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]/g; }
+  function anchorKey(t) { return String(t).toLowerCase().replace(ANCHOR_RE, ""); }
   main.addEventListener("click", function (e) {
     var a = e.target.closest('#notebody a[href^="#"]:not([href^="#/"])'); if (!a) return;
     e.preventDefault();
@@ -1044,7 +1051,8 @@
   function shuffled(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function tabQuiz(c) {
     var q = c.quiz; if (!q || !q.items) return '<p class="empty">無測驗。</p>';
-    var h = '<div class="qscore" id="qscore">' + esc(q.title || "互動測驗") + "　得分 0 / " + q.items.length + "</div>";
+    var h = '<div class="qscore" id="qscore">' + esc(q.title || "互動測驗") + "　得分 0 / " + q.items.length + "</div>" +
+      '<p class="sr-only" id="qlive" aria-live="polite"></p>';   // 作答結果念給螢幕閱讀器(一直在,只換內容)
     if (q.note) h += '<p class="progtxt" style="margin:6px 2px">' + esc(q.note) + "</p>";
     h += '<div class="quiz">' + q.items.map(function (it, i) {
       return '<div class="qcard" data-i="' + i + '"><div class="qq"><span class="qn">Q' + (i + 1) + ".</span>" + esc(it.q) + "</div>" +
@@ -1064,13 +1072,14 @@
       var k = parseInt(opt.dataset.k, 10), correct = q.items[i].a;
       [].forEach.call(card.querySelectorAll(".qopt"), function (b) {
         var bk = parseInt(b.dataset.k, 10);
-        b.classList.add("disabled");
+        b.classList.add("disabled"); b.setAttribute("aria-disabled", "true");   // 不用 disabled 屬性:按下的鈕會失去焦點,鍵盤使用者回到頁首
         if (bk === correct) b.classList.add("correct");
         if (bk === k && k !== correct) b.classList.add("wrong");
       });
       if (k === correct) score++;
       var exp = card.querySelector(".qexp"); exp.innerHTML = (k === correct ? ico("check") + " 正確。" : ico("x") + " 正解是「" + esc(q.items[i].options[correct]) + "」。") + esc(q.items[i].explain || ""); exp.classList.remove("hidden");
       document.getElementById("qscore").textContent = (q.title || "互動測驗") + "　得分 " + score + " / " + q.items.length;
+      document.getElementById("qlive").textContent = "第 " + (i + 1) + " 題" + exp.textContent + " 得分 " + score + " / " + q.items.length;
     });
   }
 
@@ -1093,7 +1102,7 @@
     return (c.embeds || []).filter(function (e) { return e.steps && e.steps.indexOf(si) >= 0; }).map(function (e) {
       return '<a class="practice-cta embed-cta" href="#/c/' + encodeURIComponent(c.id) + '/embed">' +
         '<span class="pc-t"><b>動手玩：' + esc(e.title) + "</b>" + (e.desc ? '<span class="pc-sub">' + esc(e.desc) + "</span>" : "") + "</span>" +
-        '<span class="pc-go">打開互動工具 →</span></a>';
+        '<span class="pc-go">打開互動工具 ' + ico("arr-r") + "</span></a>";
     }).join("");
   }
 
