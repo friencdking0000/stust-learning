@@ -95,6 +95,7 @@ a{color:var(--accent-ink)}
 .crumb{font-size:13px;color:var(--faint);margin-bottom:8px}
 .crumb a{color:var(--muted);text-decoration:none;display:inline-block;padding:12px 8px;margin:-12px -8px}  /* 觸控範圍 44px,版面不變 */
 .crumb a:hover{color:var(--accent-ink)}
+.crumb-sep .ic{width:14px;height:14px;margin:-.1em 4px 0;stroke-width:2.2}   /* 麵包屑分隔:chevron(課名本身有「/」,不能再用 / 分隔) */
 @media(max-width:820px){ .crumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:12px 8px;margin:-12px -8px 0} }   /* 手機:麵包屑一行,放不下的(目前頁,和下面的大標題同名)變「…」;padding 撐開裁切範圍,連結的 44px 觸控區不被 overflow 切掉,也不被下面的標題蓋住 */
 .lead{font-size:15.5px;line-height:1.75;color:var(--text-2);background:var(--accent-soft);padding:16px 20px;border-radius:var(--r);border:1px solid var(--accent-line);margin:0 0 14px;box-shadow:var(--shadow-sm)}
 
@@ -355,6 +356,7 @@ a.btn.ghost:hover{border-color:var(--accent)}
   .tabbar::-webkit-scrollbar{display:none}
   .tabwrap{position:relative}
   .tabwrap.more::after{content:"›";position:absolute;top:0;right:0;bottom:1px;width:52px;display:flex;align-items:center;justify-content:flex-end;padding-right:2px;font-size:24px;font-weight:700;color:var(--accent);background:linear-gradient(to right,transparent,var(--bg) 60%);pointer-events:none}
+  .tabwrap.less::before{content:"‹";position:absolute;top:0;left:0;bottom:1px;z-index:1;width:52px;display:flex;align-items:center;justify-content:flex-start;padding-left:2px;font-size:24px;font-weight:700;color:var(--accent);background:linear-gradient(to left,transparent,var(--bg) 60%);pointer-events:none}   /* 捲到右邊後,左邊還有分頁 */
   .tab{white-space:nowrap;padding:9px 11px;font-size:14px}
   /* 步驟標題:標題整行,數量與「完成」在第二行 */
   .step-head{flex-wrap:wrap;gap:8px 10px;padding:12px}
@@ -656,6 +658,12 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 .res-src{font-size:12px;color:var(--faint);margin:10px 16px 12px}
 /* AI 助教 */
 #tutor-btn{position:fixed;right:22px;bottom:22px;z-index:45;background:var(--accent);color:var(--on-accent);border:none;border-radius:999px;padding:12px 18px;font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-lg);transition:transform .15s;display:flex;align-items:center;justify-content:center;gap:7px}
+@media (min-width:821px) and (max-width:1539px){   /* 桌機內文區(最寬 1120)右邊空不下「AI 助教」長鈕:改 48px 圓鈕,#main 右側留 76px 給它 */
+  #main{padding-right:76px}
+  #tutor-btn{right:16px;width:48px;height:48px;padding:0;border-radius:50%}
+  #tutor-btn .ic{width:24px;height:24px}
+  #tutor-btn .tb-t{display:none}
+}
 #tutor-btn:hover,#tutor-btn.on{transform:translateY(-2px);background:var(--accent-hover)}
 #tutor{position:fixed;right:22px;bottom:80px;z-index:46;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 104px);max-height:calc(100dvh - 104px);display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:var(--surface);color:var(--text);border:1px solid var(--accent-line);border-radius:16px;box-shadow:var(--shadow-lg);overflow-y:auto}
 .tt-head{display:flex;align-items:center;gap:8px}
