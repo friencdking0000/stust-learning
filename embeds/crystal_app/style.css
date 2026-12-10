@@ -1,9 +1,10 @@
 *{box-sizing:border-box}
+:root{color-scheme:dark}  /* 深色介面:捲軸、數字欄的上下箭頭跟著用深色(不然面板右邊會出現白色捲軸條) */
 html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI","Noto Sans TC",system-ui,sans-serif}
 #app{display:flex;height:100vh}
 
 /* panel */
-#panel{width:340px;flex:0 0 340px;background:#0f172a;color:#e2e8f0;overflow-y:auto;padding:16px 16px 40px}
+#panel{width:340px;flex:0 0 340px;background:#0f172a;color:#e2e8f0;overflow-y:auto;padding:16px 16px 40px;scrollbar-color:#475569 #0f172a;scrollbar-width:thin}
 #panel h1{font-size:19px;margin:4px 0 14px;line-height:1.3}
 #panel h1 .en{display:block;font-size:12px;color:#38bdf8;font-weight:400;margin-top:2px}
 .box{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:12px;margin-bottom:12px}
@@ -14,13 +15,14 @@ input:disabled{opacity:.4;cursor:not-allowed}
 
 .params{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .prow{display:flex;align-items:center;gap:6px}
-.prow label{font-size:12.5px;color:#cbd5e1;flex:0 0 72px}
-.prow input{flex:1}
+.prow label{font-size:12.5px;color:#cbd5e1;flex:0 0 auto;min-width:3.2em}
+.prow input{flex:1;min-width:5em}  /* 2.4、6.7 這種數字加上下箭頭要放得下 */
 
 table#motif{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:8px}
 table#motif th{color:#94a3b8;font-weight:500;padding:2px;text-align:center;font-size:11.5px}
 table#motif td{padding:2px}
 table#motif input,table#motif select{padding:4px 5px;font-size:12.5px;border-radius:5px}
+table#motif input[type=number]{min-width:4.6em}
 table#motif .el{width:62px}
 .delrow{background:#7f1d1d;border:none;color:#fecaca;border-radius:5px;cursor:pointer;width:24px;height:26px;font-size:14px}
 .delrow:hover{background:#991b1b}
@@ -52,3 +54,6 @@ button{font-family:inherit;cursor:pointer}
   #panel{width:100%;flex:0 0 auto;height:46vh}
   #stage{height:54vh}
 }
+/* 內嵌 Lucide 線條圖示(currentColor,取代 emoji) */
+.ico{width:1.05em;height:1.05em;vertical-align:-0.15em;flex:none}
+.delrow .ico{width:14px;height:14px;vertical-align:middle}

@@ -254,7 +254,7 @@ function addMotifRow(el, x, y, z) {
     '<td><input type="number" step="0.0001" value="' + (x || 0) + '"></td>' +
     '<td><input type="number" step="0.0001" value="' + (y || 0) + '"></td>' +
     '<td><input type="number" step="0.0001" value="' + (z || 0) + '"></td>' +
-    '<td><button class="delrow">✕</button></td>';
+    '<td><button class="delrow" aria-label="刪除這一列" title="刪除這一列"><svg class="ico" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></td>';
   tr.querySelector(".delrow").addEventListener("click", function () { tr.remove(); });
   tb.appendChild(tr);
 }

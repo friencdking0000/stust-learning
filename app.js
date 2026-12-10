@@ -7,7 +7,8 @@
   var nav = document.getElementById("course-nav");
   var search = document.getElementById("search");
   var genEl = document.getElementById("gen");
-  if (genEl) genEl.textContent = "資料產出 " + (D.generated || "");
+  // 資料產出時間:data.js 和 data/index.js 取比較新的(worktree 裡 data.js 會還原成 commit 版,index.js 才是剛 build 的;格式 "YYYY-MM-DD HH:MM" 可以直接比字串)
+  if (genEl) genEl.textContent = "資料產出 " + ([D.generated, window.SITE_INDEX && window.SITE_INDEX.generated].filter(Boolean).sort().pop() || "");
 
   /* ---------- helpers ---------- */
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
@@ -19,17 +20,54 @@
     var html = null;
     try { if (window.marked) html = marked.parse ? marked.parse(s, br ? { breaks: true } : undefined) : marked(s); } catch (e) {}
     if (html === null) html = "<pre>" + esc(s) + "</pre>";
+    // 短括號註記(「一致（正確）」)不拆成「（正」/「確）」兩行:標籤之間的文字裡 6 字以內的全形括號包成不斷行的 .pnb
+    html = html.replace(/>([^<]+)</g, function (m, x) { return ">" + x.replace(/（[^（）\s<>@]{1,6}）/g, '<span class="pnb">$&</span>') + "<"; });
     // 筆記裡手寫的 <details>(自我測驗的參考答案)也用同一個 chevron,不用瀏覽器的 ▸
     return html.replace(/@@MATH(\d+)@@/g, function (_, i) { return esc(maths[+i]); }).replace(/<summary>/g, function () { return "<summary>" + sumChev(); });
   }
   // MathJax 排版(效能):全部排隊執行、每批約 40 個公式後讓出主執行緒,大頁面不再一次凍住數秒;
   // 帶 tex2jax_ignore 的區塊先跳過,等 typesetLazy() 捲到附近才排
   var mjq = Promise.resolve();
+  // 還沒排版的公式先藏起來(不露出「$M = 10$」原始碼):只把 $…$ 那一小段文字包進 span.tex-pending(visibility:hidden),
+  // 題目文字、按鈕、「我會了」照常顯示,Tab / 報讀器 / 頁內搜尋都找得到;排完那一批就拆掉 span,
+  // MathJax 載入失敗或 20 秒還沒好,全部拆掉、照原文顯示(不能整塊消失)
+  var mjFail = false, TEX_SKIP = "code,pre,script,style,textarea,mjx-container,.tex-pending";
+  function texPend(els) {
+    if (mjFail) return;
+    els.forEach(function (el) {
+      if (!el.ownerDocument || !mcount(el)) return;
+      var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false), ts = [], t;
+      while ((t = tw.nextNode())) if (/[$\\]/.test(t.nodeValue) && !(t.parentNode.closest && t.parentNode.closest(TEX_SKIP))) ts.push(t);
+      ts.forEach(function (t) {
+        var s = t.nodeValue, re = new RegExp(MATH_RE.source, "g"), m, last = 0, f = null;
+        while ((m = re.exec(s))) {
+          f = f || document.createDocumentFragment();
+          if (m.index > last) f.appendChild(document.createTextNode(s.slice(last, m.index)));
+          var sp = document.createElement("span"); sp.className = "tex-pending"; sp.textContent = m[0]; f.appendChild(sp);
+          last = re.lastIndex;
+        }
+        if (!f) return;
+        if (last < s.length) f.appendChild(document.createTextNode(s.slice(last)));
+        t.parentNode.replaceChild(f, t);
+      });
+    });
+  }
+  function texUnwrap(xs) {
+    var ps = [];
+    xs.forEach(function (x) { var p = x.parentNode; if (!p) return; while (x.firstChild) p.insertBefore(x.firstChild, x); p.removeChild(x); if (ps.indexOf(p) < 0) ps.push(p); });
+    ps.forEach(function (p) { p.normalize(); });   // 拆開的文字接回同一個節點(mjNowrap 看公式後面緊接的文字)
+  }
+  function texDone(el) {
+    if (!el || !el.querySelectorAll || (el.closest && el.closest(".tex2jax_ignore"))) return;
+    texUnwrap([].filter.call(el.querySelectorAll(".tex-pending"), function (x) { return !x.closest(".tex2jax_ignore"); }));   // 延後排版(捲到附近才排)的還留著
+  }
+  function texFail() { mjFail = true; texUnwrap([].slice.call(document.querySelectorAll(".tex-pending"))); }
+  var mjS = document.getElementById("MathJax-script"); if (mjS) mjS.addEventListener("error", texFail);
   function mjReady() { return !!(window.MathJax && MathJax.typesetPromise); }
   function whenMJ() {
     if (mjReady()) return Promise.resolve();
     return new Promise(function (r) {
-      var t = setInterval(function () { if (mjReady()) { clearInterval(t); r(); } }, 100);
+      var t = setInterval(function () { if (mjReady() || mjFail) { clearInterval(t); r(); } }, 100);
       setTimeout(function () { clearInterval(t); r(); }, 20000);
     });
   }
@@ -51,27 +89,30 @@
     if (el.classList && el.classList.contains("tex2jax_ignore")) return out;
     var k = mcount(el);
     if (!k) return out;
-    if (k > 60 && el.children.length && !directText(el)) [].forEach.call(el.children, function (c) { mathUnits(c, out); });
+    if ((k > 60 || el.querySelector(".tex2jax_ignore")) && el.children.length && !directText(el)) [].forEach.call(el.children, function (c) { mathUnits(c, out); });   // 裡面有延後排版的卡:拆開,只排其他的
     else out.push(el);
     return out;
   }
   function typeset(el) {
     if (!el) return Promise.resolve();
+    texPend(mathUnits(el, []));
     mjq = mjq.then(whenMJ).then(function () {
-      if (!mjReady() || !el.isConnected) return;
+      if (!mjReady()) { texFail(); return; }
+      if (!el.isConnected) return;
       var units = mathUnits(el, []), i = 0;
       function next() {
         if (i >= units.length || !el.isConnected) return;
         var batch = [], n = 0;
         while (i < units.length && n < 40) { var u = units[i++]; batch.push(u); n += mcount(u); }
-        return MathJax.typesetPromise(batch).then(function () { return new Promise(function (r) { setTimeout(r, 0); }); }).then(next);
+        return MathJax.typesetPromise(batch).then(function () { batch.forEach(texDone); return new Promise(function (r) { setTimeout(r, 0); }); }).then(next);
       }
       return next();
-    }).then(function () { if (el.isConnected) { mjNowrap(el); xsScan(el); } }).catch(function () {});
+    }).then(function () { texDone(el); if (el.isConnected) { mjNowrap(el); xsScan(el); mxOv(el); } }).catch(function () { texDone(el); });   // 排版出錯也要顯示原文
     return mjq;
   }
   // 行內公式和緊接的標點包在一起不換行(句點不會單獨掉到下一行);display 公式不動
-  var MJ_PUNCT = /^[.,;:!?、，。；：！？）)」』]+/;
+  // 公式後面的短括號註記(「（正確）」)也一起包:不然手機上「（」可以斷行,「（正確）」掉到下一行開頭
+  var MJ_PUNCT = /^(?:[.,;:!?、，。；：！？）)」』]|（[^（）\s]{1,6}）)+/;
   function mjWrap(c) {
     if (c.parentNode.classList.contains("mjx-nb")) return c.parentNode;
     var w = document.createElement("span"); w.className = "mjx-nb";
@@ -81,40 +122,65 @@
   function mjNowrap(el) {
     if (!el.querySelectorAll) return;
     [].forEach.call(el.querySelectorAll('mjx-container:not([display="true"])'), function (c) {
-      var n = c.nextSibling, m = n && n.nodeType === 3 && MJ_PUNCT.exec(n.nodeValue);
-      if (!m || c.parentNode.classList.contains("mjx-nb")) return;
-      if (m[0].length < n.nodeValue.length) n.splitText(m[0].length);
-      mjWrap(c).appendChild(n);
+      if (c.parentNode.classList.contains("mjx-nb")) return;
+      var w = null, n, m;
+      while ((n = (w || c).nextSibling)) {   // 緊接的標點、md() 包好的短括號註記 .pnb 都一起包
+        if (n.nodeType === 3 && (m = MJ_PUNCT.exec(n.nodeValue))) { if (m[0].length < n.nodeValue.length) n.splitText(m[0].length); }
+        else if (!(n.nodeType === 1 && n.classList.contains("pnb"))) break;
+        (w = w || mjWrap(c)).appendChild(n);
+      }
     });
   }
   // 題目裡比題卡寬的公式(手機):只讓那個公式自己左右滑,右緣淡出提示,捲到底就拿掉
   function xsHint(el) { el.classList.toggle("xs", el.scrollWidth > el.clientWidth + 1 && el.scrollLeft + el.clientWidth < el.scrollWidth - 2); }
-  var XS = ".prob-q, .prob-sol, .prob-plain, .prob-hints li";   // 題目、詳解(含答案與常見錯誤)、白話、提示
+  var XS = ".prob-q, .prob-sol, .prob-plain, .prob-hints li, .unit .markdown-body, #notebody";   // 題目、詳解(含答案與常見錯誤)、白話、提示;MIT 單元頁和練習卷的內文與解答;筆記內文(筆記 12「I_base=…=3.375」在手機上撐寬整篇)
   function xsScan(root) {
     if (!root || !root.querySelectorAll) return;
     var qs = root.matches(XS) ? [root] : [].slice.call(root.querySelectorAll(XS)), wide = [], boxes = [];
     qs.forEach(function (q) {
       if (!q.offsetParent) return;
       [].forEach.call(q.querySelectorAll('mjx-container:not([display="true"])'), function (c) {   // 先全部量完再改 class
-        var b = c.parentNode.classList.contains("mjx-nb") ? c.parentNode : c, blk = c.closest("p,li,td,th," + XS);
+        var b = c.parentNode.classList.contains("mjx-nb") ? c.parentNode : c, blk = c.closest(".ut-v,p,li,td,th," + XS);   // 卡片(.utable 手機)的值欄比 td 窄(左邊有欄名),量 .ut-v
         if (getComputedStyle(blk).display === "inline") blk = blk.parentElement.closest("li,td,th," + XS);   // 白話的 <p> 是 inline,寬度要量外層
         var w = b.classList.contains("mx-x") ? b.scrollWidth > b.clientWidth + 1 : b.offsetWidth > blk.clientWidth + 1, bs = getComputedStyle(blk);
         // 沒比題卡寬、只是從行中間開始又不換行(Firefox 不在不換行的 span 前斷行)而超出右緣
         wide.push([c, w, !w && b.getBoundingClientRect().right > blk.getBoundingClientRect().right - parseFloat(bs.paddingRight) - parseFloat(bs.borderRightWidth) + 1]);
       });
-      [].push.apply(boxes, q.querySelectorAll('mjx-container[display="true"]'));
+      [].push.apply(boxes, q.querySelectorAll('mjx-container[display="true"], table'));   // 手機上表格也會左右滑(style.css),一樣淡出右緣提示
     });
     // mx-x:比題卡寬,自己左右滑;mx-b:改成 inline-block,前面一定可以斷行,整段換到下一行(加了就不拿掉,免得 resize 時來回跳)
     wide.forEach(function (w) { var b = w[1] || w[2] ? mjWrap(w[0]) : w[0].parentNode; if (b.classList.contains("mjx-nb")) { b.classList.toggle("mx-x", w[1]); if (w[2]) b.classList.add("mx-b"); } if (w[1]) boxes.push(b); });
     qs.forEach(function (q) { [].forEach.call(q.querySelectorAll(".mjx-nb.xs:not(.mx-x)"), function (b) { b.classList.remove("xs"); }); });
     boxes.forEach(xsHint);
   }
-  document.addEventListener("scroll", function (e) { var t = e.target; if (t.matches && t.matches(".mx-x, mjx-container") && t.closest(XS)) xsHint(t); }, true);
+  document.addEventListener("scroll", function (e) { var t = e.target; if (t.matches && t.matches(".mx-x, mjx-container, table") && t.closest(XS)) xsHint(t); }, true);
+  // 真的比版面寬、會左右滑的展開式算式與超寬行內公式標 mx-ov:style.css 在底部畫一整條淡色軌道
+  // (手機瀏覽器的捲軸浮在內容上、不畫軌道色,只剩半條滑塊懸在算式下面像底線);先全部量完再改 class
+  function mxOv(root) {
+    if (!root || !root.querySelectorAll) return;
+    var els = [].slice.call(root.querySelectorAll('mjx-container[display="true"], .mjx-nb.mx-x'));
+    els.map(function (m) { return m.scrollWidth > m.clientWidth + 1; }).forEach(function (o, i) { els[i].classList.toggle("mx-ov", o); });
+    tblHint(root);   // 筆記表格的右緣提示跟算式軌道同一批時機重量(排版完、寬度變、字體縮放、打開收合區塊)
+  }
+  // 筆記內文的表格(手機上左右滑,卡片化的 .utable 除外):還能往右滑就淡出右緣(同題卡公式的 .xs),捲到底拿掉;
+  // 超寬的表格下面加一行「左右滑看更多」(只靠淡出,360 寬整欄被切看不出來),不超寬就藏起來
+  function tblHint(root) {
+    if (!root || !root.querySelectorAll) return;
+    var ts = [].slice.call(root.querySelectorAll("#notebody table:not(.utable)")), ov = ts.map(function (t) { return t.scrollWidth > t.clientWidth + 1; });   // 先全部量完再改
+    ts.forEach(function (t, i) {
+      xsHint(t);
+      var n = t.nextElementSibling, has = n && n.classList.contains("tbl-more");
+      if (ov[i] && !has) { n = document.createElement("p"); n.className = "tbl-more"; n.textContent = "左右滑看更多"; t.parentNode.insertBefore(n, t.nextSibling); has = true; }
+      if (has) n.hidden = !ov[i];
+    });
+  }
+  document.addEventListener("scroll", function (e) { var t = e.target; if (t.matches && t.matches("#notebody table:not(.utable)")) xsHint(t); }, true);
+  document.addEventListener("toggle", function (e) { if (e.target.open) { xsScan(e.target); mxOv(e.target); } }, true);   // 收合區塊裡的公式打開後才量得到
   // 寬度變了才重量公式;iOS 捲動時網址列伸縮只改高度,也會一直觸發 resize
   var rzW = document.documentElement.clientWidth, rzT;
   window.addEventListener("resize", function () {
     clearTimeout(rzT);
-    rzT = setTimeout(function () { var w = document.documentElement.clientWidth; if (w === rzW) return; rzW = w; xsScan(document.getElementById("main")); }, 150);
+    rzT = setTimeout(function () { var w = document.documentElement.clientWidth; if (w === rzW) return; rzW = w; xsScan(document.getElementById("main")); mxOv(document.getElementById("main")); }, 150);
   });
   // 只排版捲到畫面附近的區塊(其餘標 tex2jax_ignore 先跳過);after(el) 在該區塊排完後呼叫
   function typesetLazy(root, sel, after) {
@@ -122,14 +188,20 @@
     if (!els.length || !("IntersectionObserver" in window))
       return typeset(root).then(function () { if (after) els.forEach(after); });
     els.forEach(function (e) { e.classList.add("tex2jax_ignore"); });
+    texPend(els);   // 捲到附近才排版的區塊:只藏公式原始碼,文字和按鈕照常可見、可 Tab
+    function wake(t) {
+      if (!t.classList.contains("tex2jax_ignore")) return;
+      io.unobserve(t); t.classList.remove("tex2jax_ignore");
+      typeset(t).then(function () { if (after) after(t); });
+    }
     var io = new IntersectionObserver(function (ents) {
-      ents.forEach(function (en) {
-        if (!en.isIntersecting) return;
-        var t = en.target; io.unobserve(t); t.classList.remove("tex2jax_ignore");
-        typeset(t).then(function () { if (after) after(t); });
-      });
+      ents.forEach(function (en) { if (en.isIntersecting) wake(en.target); });
     }, { rootMargin: "600px 0px" });
     els.forEach(function (e) { io.observe(e); });
+    // 鍵盤 Tab 進到還沒排版的卡(畫面外)、或按了卡裡的按鈕(Safari 點按鈕不給焦點):馬上排那張
+    function wakeEv(ev) { var t = ev.target.closest && ev.target.closest(sel); if (t && els.indexOf(t) >= 0) wake(t); }
+    root.addEventListener("focusin", wakeEv);
+    root.addEventListener("click", wakeEv, true);
     return typeset(root);
   }
   // 收合區塊:內容用 fn() 產生,第一次展開才組 HTML、放進頁面並排版
@@ -162,6 +234,7 @@
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
     sunmoon: '<path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>',
     ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    "zoom-in": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/>',   // Lucide zoom-in:講義原圖縮圖角落,看得出能放大
     check: '<path d="M20 6 9 17l-5-5"/>',
     alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
     cap: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
@@ -224,16 +297,81 @@
   lbImg.id = "lb-img"; lbImg.alt = ""; lb.insertBefore(lbImg, document.getElementById("lb-next"));  // 開燈箱才設 src(HTML 裡不放沒有 src 的 <img>)
   var lbOpen = document.getElementById("lb-open"); lbOpen.innerHTML = ico("ext") + "開原圖";   // 新分頁看原尺寸(手機燈箱裡的相圖小字看不清)
   function lbShow() { var it = LB.list[LB.idx]; if (!it) return; var n = LB.list.length; lb.classList.toggle("single", n < 2);
-    lbImg.src = it.url; lbImg.alt = it.caption || ""; lbOpen.href = it.url;
+    lbImg.src = it.url; lbImg.alt = it.alt || it.caption || ""; lbOpen.href = it.url;
     lbCap.textContent = [it.caption, ((it.src || "") + (it.page ? " p." + it.page : "")).trim()].filter(Boolean).join(" — ") + (n > 1 ? "  (" + (LB.idx + 1) + "/" + n + ")" : "");   // 空的部分不留破折號,單張不顯示 (1/1)
   }
-  function openLB(list, idx, back) { LB.list = list; LB.idx = idx; LB.back = back || document.activeElement; lb.classList.remove("hidden"); lbShow(); document.getElementById("lb-close").focus(); }
-  function closeLB() { lb.classList.add("hidden"); lbImg.removeAttribute("src"); if (LB.back && LB.back.focus) LB.back.focus(); LB.back = null; }  // 焦點還給點開燈箱的元素
+  // 燈箱、手機選單開著時鎖住背景捲動:只鎖 html(style.css)。以前連 body 一起 overflow:hidden,body 是 height:100%,
+  // 等於變成一個畫面高的裁切框,背景頁會跳回最頂端(iOS / LINE 關掉後不一定捲得回去)。開的時候記下位置,關的時候位置不對就捲回去
+  var LOCKY = {};
+  function pageLock(cls, on) {
+    var h = document.documentElement; if (on === h.classList.contains(cls)) return;
+    if (on) { LOCKY[cls] = window.scrollY; h.classList.add(cls); return; }
+    h.classList.remove(cls); var y = LOCKY[cls]; LOCKY[cls] = null;
+    if (y != null && Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
+  }
+  // 開燈箱時 pushState 一筆 {lb:1, y}:手機返回鍵(popstate)先關燈箱,不換背景頁;用按鈕 / Esc 關的就 history.back() 把那一筆退掉。
+  // history.back() 是非同步的:退回進行中(LB.backing)又打開燈箱,要等那次 popstate 到了才再 push,不然那次 popstate 會把新開的燈箱關掉
+  function lbPush() { try { history.pushState({ lb: 1, y: window.scrollY }, "", location.href); LB.pushed = true; } catch (e) {} }
+  function openLB(list, idx, back) {
+    LB.list = list; LB.idx = idx; LB.back = back || document.activeElement; lb.classList.remove("hidden"); pageLock("lb-lock", true); lbShow(); document.getElementById("lb-close").focus({ preventScroll: true });
+    if (LB.backing) LB.repush = true; else if (!LB.pushed && history.pushState) lbPush();
+  }
+  function closeLB(fromHistory) {
+    if (lb.classList.contains("hidden")) return;
+    lb.classList.add("hidden"); lbImg.removeAttribute("src"); LB.repush = false;
+    if (LB.back && LB.back.focus) LB.back.focus({ preventScroll: true }); LB.back = null;   // 焦點還給點開燈箱的元素(不捲動,位置由 pageLock 還原)
+    pageLock("lb-lock", false);
+    if (LB.pushed) { LB.pushed = false; if (!fromHistory && history.state && history.state.lb) { LB.backing = true; history.back(); } }
+  }
+  // 記住「現在停在哪一筆」(state + 網址):popstate 時才知道剛剛離開的是哪一筆。
+  // pushState / replaceState 包一層,換分頁、換篇、捲動標記改網址後也跟著更新,不會拿舊的值去判斷
+  function lbMark() { LB.prevState = history.state; LB.prevHref = location.href; }
+  ["pushState", "replaceState"].forEach(function (k) {
+    var f = history[k]; if (!f) return;
+    history[k] = function () { var r = f.apply(history, arguments); lbMark(); return r; };
+  });
+  function lbPop(e) {
+    var st = e.state || {}, prev = LB.prevState || {}, prevHref = LB.prevHref;
+    lbMark();
+    // 剛剛離開的是重新整理留下的那一筆({lbStale}),落在同一個網址(原本那一筆):同學看起來「按返回沒反應」,幫他多退一次
+    if (!LB.backing && prev.lbStale && !st.lb && lb.classList.contains("hidden") && location.href === prevHref) { history.back(); return; }
+    if (LB.backing) {   // 自己 history.back() 的那一次:不做事;退回途中又開了燈箱就補 push
+      LB.backing = false;
+      if (LB.repush && !lb.classList.contains("hidden")) { LB.repush = false; lbPush(); }
+      return;
+    }
+    if (!lb.classList.contains("hidden")) { closeLB(true); return; }   // 燈箱開著按返回:只關燈箱
+    if (st.lb) {   // 停在沒有燈箱的 {lb} 那一筆(燈箱開著時換了 hash 後按返回、或用返回關掉後按前進):再退一筆,回原頁原位置
+      LB.skipY = st.y; LB.pushed = false; history.back(); return;
+    }
+    if (LB.skipY != null) {   // 跳過那一筆後落地:等原頁畫完再捲回開燈箱時的位置
+      var y = LB.skipY; LB.skipY = null;
+      requestAnimationFrame(function () { window.scrollTo(0, y); setTimeout(function () { if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); }, 400); });
+    }
+  }
+  window.addEventListener("popstate", lbPop);
+  // 重新整理時停在開燈箱推的那一筆({lb},燈箱已經沒開):載入時不自動導航(只有一筆紀錄時 back() 沒反應、也不會有 popstate),
+  // 把那一筆改記成 {lbStale};之後真的從這一筆退出、落在同一個網址時,lbPop 才幫他多退一次
+  if (history.state && history.state.lb) { try { history.replaceState({ lbStale: 1 }, "", location.href); } catch (e) {} } else lbMark();
+  window.addEventListener("hashchange", lbMark);
+  window.addEventListener("pageshow", function (e) { if (e.persisted) lbMark(); });   // 從 bfcache 回來(LINE 內建瀏覽器開外連再返回):記住的那一筆重新對齊
+  window.addEventListener("hashchange", function () { closeLB(true); });   // 燈箱開著時換頁:先關掉;留下的 {lb} 那一筆在返回時由 lbPop 跳過
   function lbStep(d) { if (!LB.list.length) return; LB.idx = (LB.idx + d + LB.list.length) % LB.list.length; lbShow(); }
-  document.getElementById("lb-close").onclick = closeLB;
+  document.getElementById("lb-close").onclick = function () { closeLB(); };   // 不能直接給 closeLB:click 事件會被當成 fromHistory
   document.getElementById("lb-prev").onclick = function () { lbStep(-1); };
   document.getElementById("lb-next").onclick = function () { lbStep(1); };
   lb.addEventListener("click", function (e) { if (e.target === lb) closeLB(); });
+  // 手機左右滑換張:水平移動超過 50px、而且比垂直移動多
+  (function lbSwipe() {
+    var x0 = null, y0 = 0;
+    lb.addEventListener("touchstart", function (e) { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } else x0 = null; }, { passive: true });
+    lb.addEventListener("touchend", function (e) {
+      if (x0 === null || !e.changedTouches.length) return;
+      if (window.visualViewport && window.visualViewport.scale > 1.01) { x0 = null; return; }   // 捏放大後左右拖是在看細節,不換張
+      var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) lbStep(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  })();
   document.addEventListener("keydown", function (e) {
     if (lb.classList.contains("hidden")) return;
     if (e.key === "Tab") {   // focus trap:Tab / Shift+Tab 只在燈箱的按鈕間循環
@@ -243,8 +381,102 @@
       return;
     }
     if (e.key === "Escape") { closeLB(); e.stopImmediatePropagation(); }   // 只關燈箱,AI 助教面板留著
-    else if (e.key === "ArrowLeft") lbStep(-1); else if (e.key === "ArrowRight") lbStep(1);
+    else if (e.key === "ArrowLeft") { e.preventDefault(); lbStep(-1); } else if (e.key === "ArrowRight") { e.preventDefault(); lbStep(1); }   // 不讓背景頁跟著左右捲
   });
+
+  /* ---------- 講義原圖(MIT 單元段落、分步筆記共用):有 anchor 的圖插在引用它的那一行正下方,點開燈箱 ---------- */
+  function figWhere(f) { return (f.src || f.doc || "") + (f.page ? " p." + f.page : ""); }
+  function figData(f) {   // 燈箱用的資料:放在縮圖按鈕或隱藏的 .ufig-i 上
+    var cap = f.caption || figWhere(f);
+    return 'data-url="' + attr(f.url || f.img) + '" data-cap="' + attr(cap + (f.credit ? " · " + f.credit : "")) + '" data-alt="' + attr(f.alt || cap) + '" data-src="' + attr(f.src || f.doc || "") + '" data-page="' + attr(f.page || "") + '"';
+  }
+  // 一張縮圖:一律用小圖(urlSm)、不給 srcset(DPR 3 會選大圖);大圖(url)只在點開燈箱時才載入
+  function isTallFig(f) { return +f.h > 1.18 * +f.w; }
+  // 圖列的 class(取代 style.css 的 :has(),舊瀏覽器也排得對):一張 → ufig-row-1(單欄置中);有直圖 → ufig-row-tall(單欄、直圖一個畫面)
+  function figRowCls(figs) { return (figs.length === 1 ? " ufig-row-1" : "") + (figs.some(isTallFig) ? " ufig-row-tall" : ""); }
+  function figHtml(f) {
+    var cap = f.caption || figWhere(f), url = f.url || f.img, wh = figWhere(f);
+    var cr = f.credit ? '<span class="ufig-cr">' + (f.href ? '<a href="' + attr(f.href) + '" target="_blank" rel="noopener">' + esc(f.credit) + EXT + "</a>" : esc(f.credit)) + "</span>" : "";
+    // 原圖比寬高 1.18 倍以上(直的密集表格,如 u10 p.5 振動標準表 1277×1535 = 1.20):桌機佔一整列、最高一個畫面,兩張並排字會小到讀不出來(style.css .ufig-tall);
+    // 只是略高的(u11 p.11 頻譜圖 1280×1492 = 1.17)照一般圖並排,不放大到超過一個螢幕
+    // --ar(寬/高):style.css 用它算圖框寬,圖高剛好一個畫面;不靠縮到內容寬(延遲載入的圖還沒有大小,會縮成 26px)
+    var tall = isTallFig(f);
+    return '<figure class="ufig' + (tall ? ' ufig-tall" style="--ar:' + (+f.w / +f.h).toFixed(4) : "") + '"><button type="button" class="ufig-b ufig-i" aria-haspopup="dialog" ' + figData(f) + ">" +
+      '<img src="' + attr(f.urlSm || url) + '" width="' + (+(f.urlSm ? f.wSm : f.w) || +f.w || "") + '" height="' + (+(f.urlSm ? f.hSm : f.h) || +f.h || "") + '" alt="' + attr(f.alt || cap) + '" loading="lazy">' +
+      '<span class="ufig-z" aria-hidden="true">' + ico("zoom-in") + '</span><span class="sr-only">（放大）</span></button>' +
+      "<figcaption>" + esc(cap) + (cap !== wh && wh ? '<span class="ufig-w">' + esc(wh) + "</span>" : "") + cr + "</figcaption></figure>";
+  }
+  // 12-04 使用者:圖要跟在「文字提到它的那一行」後面。f.anchor = 引用句裡的一小段純文字;找最內層含這段字的段落 / 清單項 / 標題,
+  // 圖插在它正下方(清單項就放在項目裡;表格就放在表格後面)。同一句的幾張排成一列(桌機並排、手機上下)。找不到的回到 rest
+  // 圖要插在哪:回 [參考節點, "after" | "before"](參考節點不會因為插了圖而改變,同一處的幾張才會排進同一列;"before" 參考是 null = 放在 li 最後)
+  // 表格裡的引用 → 整張表後面;引用句以「：」結尾、下面緊接表格 / 清單 / 程式碼(li 就看它所在清單的下一個) → 插在那一塊後面,不卡在冒號和表格中間;
+  // li 裡有子清單 → 插在第一個子清單前面;其他 → 緊接在那一段後面
+  function figSpot(hit) {
+    var t = hit.closest("table"); if (t) return [t.closest(".utable-w") || t, "after"];
+    if (hit.tagName === "DD" || hit.tagName === "DT") {   // dl 底下只能放 dt / dd:圖放在 dd 裡面最後(命中 dt 就放進它後面的 dd)
+      var dd = hit.tagName === "DT" && hit.nextElementSibling && hit.nextElementSibling.tagName === "DD" ? hit.nextElementSibling : hit; return [dd, "append"];
+    }
+    var sub = hit.tagName === "LI" ? [].filter.call(hit.children, function (x) { return x.tagName === "UL" || x.tagName === "OL"; })[0] : null;
+    if (/[：:]\s*$/.test(ownText(hit))) {   // 只看自己的字(不含子清單),子清單末項以冒號結尾不會誤觸發
+      if (sub) return [sub, "after"];   // 「條件：」接子清單:圖放在子清單後面
+      // li 只有是清單最後一項時,才往清單後面找;不然圖會被丟到整個清單(和後面的表格)之後
+      var base = hit.tagName === "LI" ? (hit === hit.parentNode.lastElementChild ? hit.parentNode : null) : hit, nx = base && base.nextElementSibling, last = null;
+      if (nx && (/^(TABLE|UL|OL|PRE)$/.test(nx.tagName) || nx.classList.contains("utable-w"))) return [nx, "after"];
+      // 冒號後面是獨立公式(只有 $$…$$ / \[…\] 的段落,可能連著幾個):圖放在公式後面
+      while (nx && nx.tagName === "P" && /^\s*(\$\$[\s\S]*\$\$|\\\[[\s\S]*\\\])\s*$/.test(nx.textContent)) { last = nx; nx = nx.nextElementSibling; }
+      if (last) return [last, "after"];
+    }
+    if (hit.tagName === "LI") return sub ? [sub, "before"] : [hit, "append"];
+    return [hit, "after"];
+  }
+  function ownText(el) { return [].map.call(el.childNodes, function (x) { return x.nodeType === 1 && (x.tagName === "UL" || x.tagName === "OL") ? "" : x.textContent; }).join(""); }
+  function placeFigs(html, imgs) {
+    var anc = imgs.filter(function (f) { return f.anchor; });
+    if (!anc.length) return { html: html, rest: imgs, placed: 0 };
+    var box = document.createElement("div"); box.innerHTML = html;
+    var norm = function (x) { return String(x).replace(/\s+/g, ""); }, rows = [], rest = [], placed = 0;
+    var els = [].slice.call(box.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, summary"));   // 跟 units.py 的 anchor 判斷一致
+    imgs.forEach(function (f) {
+      if (!f.anchor) { rest.push(f); return; }
+      var a = norm(f.anchor), hit = els.filter(function (e) { return norm(e.textContent).indexOf(a) >= 0; });
+      hit = hit.filter(function (e) { return !hit.some(function (o) { return o !== e && e.contains(o); }); })[0];   // 最內層
+      if (!hit) { rest.push(f); return; }
+      var sp = figSpot(hit), row = null;
+      var rr = null; rows.forEach(function (r) { if (r.ref === sp[0] && r.mode === sp[1]) { row = r.el; rr = r; } });
+      if (!row) {
+        row = document.createElement("div"); row.className = "ufig-row";
+        if (sp[1] === "append") sp[0].appendChild(row); else sp[0].parentNode.insertBefore(row, sp[1] === "after" ? sp[0].nextSibling : sp[0]);
+        rows.push(rr = { ref: sp[0], mode: sp[1], el: row, figs: [] });
+      }
+      rr.figs.push(f);
+      row.insertAdjacentHTML("beforeend", figHtml(f)); placed++;
+    });
+    rows.forEach(function (r) { r.el.className = "ufig-row" + figRowCls(r.figs); });
+    return { html: box.innerHTML, rest: rest, placed: placed };
+  }
+  // 收合的 <details> 裡(summary 以外)看不到:Firefox 這種內容的 getClientRects 不一定是空的,要自己往上找
+  function inClosedDetails(x) {
+    for (var d = x.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) {
+      var sm = d.querySelector(":scope > summary"); if (!d.open && !(sm && sm.contains(x))) return true;
+    }
+    return false;
+  }
+  // 點講義原圖(或「另有 N 張」):整頁看得到的區塊裡的原圖排成一組放大(收合、隱藏的區塊不算;只給連結的不算),左右鍵 / 左右滑換張,關掉焦點回到按下的那顆
+  document.addEventListener("click", function (e) {
+    var bt = e.target.closest && e.target.closest(".ufig-b, .ufig-more-b"); if (!bt) return;
+    // 看得到的才排進來:收合的 details、隱藏的區塊裡的圖不算;右欄收起來的(hidden 的 .ufig-i)看它所在的圖欄
+    var all = [].filter.call(document.querySelectorAll("#main .ufig-i"), function (x) { var k = x.hidden ? x.closest(".ufigs") : x; return k && k.getClientRects().length > 0 && !inClosedDetails(k); });
+    var start = bt.classList.contains("ufig-more-b") ? all.indexOf(bt.closest(".ufigs").querySelectorAll(".ufig-i")[+bt.dataset.k]) : all.indexOf(bt);
+    openLB(all.map(function (x) { return { url: x.dataset.url, caption: x.dataset.cap, alt: x.dataset.alt, src: x.dataset.src, page: x.dataset.page }; }), Math.max(0, start), bt);
+  });
+  // 分步筆記內文:筆記有 figs 就照 anchor 插圖;找不到位置(或沒有 anchor)的放在筆記最後一列
+  // 筆記內文的表格也跟單元頁一樣用 mdCards:手機排成卡片,不必左右滑(12-09 巡檢:筆記 09「不平衡類型」第 4 欄被切)
+  function noteMd(n) {
+    var imgs = ((n && n.figs) || []).filter(function (f) { return f && !f.linkOnly && (f.url || f.img); }), h = mdCards(md((n && n.content) || ""), true);   // 筆記:小表保留原表(mdCards keepSmall)
+    if (!imgs.length) return h;
+    var pl = placeFigs(h, imgs);
+    return pl.html + (pl.rest.length ? '<div class="ufig-row' + figRowCls(pl.rest) + '">' + pl.rest.map(figHtml).join("") + "</div>" : "");
+  }
 
   /* ---------- sidebar ---------- */
   function renderNav() {
@@ -264,9 +496,11 @@
   var lineTip = document.getElementById("line-tip");
   var mask = document.createElement("div"); mask.id = "drawer-mask"; mask.className = "hidden"; document.body.appendChild(mask);
   function setMenu(open, searching) {
+    var m = !!(open && !searching);
+    if (m) pageLock("menu-lock", true);   // 先記位置再展開抽屜(抽屜撐高頂列,捲動錨點會把 scrollY 往下推)
     sidebar.classList.toggle("open", open); sidebar.classList.toggle("searchmode", !!(open && searching));
     menuBtn.setAttribute("aria-expanded", open && !searching); searchBtn.setAttribute("aria-expanded", !!(open && searching));
-    var m = !!(open && !searching); mask.classList.toggle("hidden", !m); document.documentElement.classList.toggle("menu-lock", m);
+    mask.classList.toggle("hidden", !m); if (!m) pageLock("menu-lock", false);
     main.inert = m; lineTip.inert = m;     // 選單抽屜開著:Tab 不會跑到背後的頁面與 LINE 提示列
     if (open && T.open) tutorShow(false);  // AI 面板(z-index 較高)會蓋住抽屜,先收起
   }
@@ -307,6 +541,10 @@
       history.replaceState(null, "", "#/");
     }
     tutorSync();
+    var um = location.hash.match(/^#\/c\/([^/]+)\/u\/(\d+)(?:\/([\w.-]+))?/), uc = um && byId(decodeURIComponent(um[1]));
+    if (uc) { renderUnit(uc, parseInt(um[2], 10), um[3] || ""); highlight(); return; }   // MIT 式單元頁
+    var rm = location.hash.match(/^#\/c\/([^/]+)\/review\/(\d+)/), rc = rm && byId(decodeURIComponent(rm[1]));
+    if (rc) { renderReview(rc, parseInt(rm[2], 10)); highlight(); return; }   // 練習卷
     // #/c/<課>/<分頁>/<數字 或 題目 id>/<數字>;第 3 段不是數字就當題目 id(例題深連結)
     var m = location.hash.match(/^#\/c\/([^/]+)(?:\/(\w+))?(?:\/([^/]+))?(?:\/(\d+))?/);
     var a3 = m && m[3] ? decodeURIComponent(m[3]) : "", num = /^\d+$/.test(a3);
@@ -349,6 +587,7 @@
   function renderCourse(id, tab, arg, arg2, pid) {
     var c = byId(id); if (!c) return renderHome();
     var tabs = [["steps", "學習路徑"]];
+    if (unitsInfo(c)) tabs.push(["cal", "行事曆"]);   // 有 MIT 式單元的課
     var np = allProblems(c).length;
     if (np) tabs.push(["probs", "例題練習（" + np + "）"]);
     if (c.quiz) tabs.push(["quiz", "測驗"]);
@@ -379,13 +618,15 @@
       else if (t === "notes") { tabc.innerHTML = tabNotes(c, arg); bindNotes(c); typeset(tabc).then(function () { annotateTerms(document.getElementById("notebody"), c); }); }
       else if (t === "quiz") { tabc.innerHTML = tabQuiz(c); bindQuiz(c); }
       else if (t === "probs") { tabc.innerHTML = tabProblems(c); var dl = /\/probs\/[^/]+(\/\d+)?$/.test(location.hash); bindProblemTab(c, dl && !pid ? arg : null, dl ? arg2 : null, dl ? pid : null); }
-      else if (t === "embed") tabc.innerHTML = tabEmbed(c);
+      else if (t === "embed") { tabc.innerHTML = tabEmbed(c); EMB_CUR = { c: c, el: tabc }; }
       else if (t === "thesis" && thesisFor(c)) { tabc.innerHTML = tabThesis(c); bindThesis(tabc); typeset(tabc); focusThesis(/\/thesis\/\d+$/.test(location.hash) ? arg : null); }
       else if (t === "lib") { tabc.innerHTML = tabLib(c); bindLib(c); }
       else if (t === "mat") tabc.innerHTML = tabMat(c);
+      else if (t === "cal" && unitsInfo(c)) { tabc.innerHTML = tabCal(c); bindCal(c, pid === "demo"); }
       else { tabc.innerHTML = tabSteps(c); bindSteps(c, arg); typeset(tabc); }
       // 手機:選中的分頁在畫面外、或被兩端「› ‹」漸層(style.css .tabwrap.more::after / .less::before,52px)蓋到,就捲到完整露出。
       // 要在內容畫好之後才算:內容一長頁面出現捲軸,分頁列會變窄
+      tabEndPad();   // 選中的分頁是粗體、會變寬:尾端留白重算
       var a = bar.querySelector(".tab.active"), fade = bar.scrollWidth > bar.clientWidth ? TAB_FADE : 0;
       if (a && (a.offsetLeft + a.offsetWidth > bar.scrollLeft + bar.clientWidth - fade || a.offsetLeft < bar.scrollLeft + (bar.scrollLeft > 4 ? fade : 0))) bar.scrollLeft = a.offsetLeft - fade;
     }
@@ -401,6 +642,7 @@
     bar.addEventListener("scroll", tabMore);
     show(tab);
     tabMore();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { tabEndPad(); tabMore(); });   // 字型載入後分頁變寬,補白要重算
     window.scrollTo(0, 0);
   }
 
@@ -409,7 +651,7 @@
     var h = '<p class="lead">' + esc(c.summary) + "</p>";
     if (pr.total) h += '<div class="progwrap"><div class="progbar" style="width:' + pr.pct + '%"></div></div><div class="progtxt">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + "%）</div>";
     h += "<h3>主題</h3><div class='chips big'>" + c.topics.map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("") + "</div>";
-    if (c.crossLinks && c.crossLinks.length) h += "<h3>跨課關聯</h3><div class='chips'>" + c.crossLinks.map(function (x) { var t = byId(x); return '<a class="chip link" href="#/c/' + x + '">' + (t ? t.title : x) + "</a>"; }).join("") + "</div>";
+    if (c.crossLinks && c.crossLinks.length) h += "<h3>跨課關聯</h3><div class='chips'>" + c.crossLinks.map(function (x) { var t = byId(x); return '<a class="chip link" href="#/c/' + encodeURIComponent(x) + '">' + esc(t ? t.title : x) + "</a>"; }).join("") + "</div>";
     if (c.appliesTo) h += '<p class="note">' + ico("info") + " " + esc(c.appliesTo) + "</p>";
     if (c.todo) h += '<p class="note warn">' + ico("alert") + " " + esc(c.todo) + "</p>";
     return h;
@@ -463,6 +705,8 @@
       }).join("") + "</div></div>";
   }
   function inl(t) { return md(t).replace(/^<p>|<\/p>\s*$/g, ""); }
+  // 最後一行不要只剩一兩個字(桌機 u10 O3 的「例。」):結尾 4 個純文字字元包成不斷行。結尾是標籤、實體或公式(\ $)就不動
+  function keepTail(h) { var m = /[^<>&;\s\\$]{4}$/.exec(h); return m ? h.slice(0, m.index) + '<span class="nobr">' + m[0] + "</span>" : h; }
   // 公式 + 白話 + 符號說明表
   function formulaHtml(f) {
     var h = '<div class="formula"><span class="flabel">' + esc(f.label) + '</span><span class="feq">\\[' + esc(f.tex) + '\\]</span>';  // esc:TeX 裡的 < 會被當成 HTML 標籤
@@ -641,11 +885,11 @@
       '<span class="pc-go">開始練習 ' + ico("arr-r") + "</span></a>";
   }
   function stepBodyHtml(c, s, si) {
-    var h = "";
+    var h = hasUnit(c, s.step) ? '<div class="ucta"><a class="btn" href="' + unitHref(c, s.step) + '">打開 MIT 式單元頁（試作）</a><span>目標、講課、習題課、概念檢測、作業、小考、閱讀一頁讀完</span></div>' : "";
     if (s.formulas && s.formulas.length) {
       h += '<div class="formulas"><div class="ft">重點公式（表格是每個符號的意思）</div>' + s.formulas.map(formulaHtml).join("") + "</div>";
     }
-    if (s.noteIndex >= 0 && c.notes[s.noteIndex]) h += '<div class="markdown-body">' + md(c.notes[s.noteIndex].content) + "</div>";
+    if (s.noteIndex >= 0 && c.notes[s.noteIndex]) h += '<div class="markdown-body">' + noteMd(c.notes[s.noteIndex]) + "</div>";
     else h += '<p class="note">' + ico("info") + ' 本步驟重點見課程主筆記（見「筆記」分頁）。</p>';
     h += galleryHtml("PDF 原圖（點圖放大，附說明）", s.figures, "fig");
     h += galleryHtml("投影片頁（點圖放大）", s.images, "img");
@@ -699,7 +943,7 @@
       var st = cont.querySelector('.step[data-i="' + i + '"]'), body = document.getElementById("sb" + i); if (!st) return;
       if (!body.innerHTML) fill(body, i);
       body.classList.remove("collapsed"); setExp(i, true);
-      st.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      st.scrollIntoView({ behavior: scrollBeh(), block: "start" });
     }
     cont.addEventListener("click", function (e) {
       var go = e.target.closest("[data-go]");
@@ -781,10 +1025,10 @@
       '<label class="prob-got" title="勾起來 = 我已經會解這題"><input type="checkbox" data-got ' + (got ? "checked" : "") + '> <span class="got-t">' + ico("check") + "我會了</span></label></div>" +
       '<div class="prob-q markdown-body">' + md(p.q, true) + "</div>" +
       '<div class="prob-acts">' +
-      (p.plain ? '<button class="pbtn" data-act="plain">白話<span class="bl">翻譯</span></button>' : "") +
+      (p.plain ? '<button class="pbtn" data-act="plain" aria-expanded="false">白話<span class="bl">翻譯</span></button>' : "") +
       (hints.length ? '<button class="pbtn" data-act="hint">提示 <span class="hcnt">0/' + hints.length + "</span></button>" : "") +
-      '<button class="pbtn main" data-act="sol"><span class="bl">專業</span>詳解</button>' +
-      (p.img || p.pdf ? '<button class="pbtn" data-act="orig"><span class="bl">看</span>原題<span class="bl">頁</span></button>' : "") +
+      '<button class="pbtn main" data-act="sol" aria-expanded="false"><span class="bl">專業</span>詳解</button>' +
+      (p.img || p.pdf ? '<button class="pbtn" data-act="orig" aria-expanded="false"><span class="bl">看</span>原題<span class="bl">頁</span></button>' : "") +
       // AI 三顆收成「問 AI」選單,手機一列放得下
       '<details class="pai"><summary class="pbtn pai-btn">' + ico("msg") + " 問 AI" + ico("chev-d") + "</summary>" +
       '<div class="pai-menu"><button class="pbtn" data-act="claude">問 Claude</button><button class="pbtn" data-act="chatgpt">問 ChatGPT</button>' +
@@ -886,7 +1130,7 @@
       var b = e.target.closest(".pbtn"); if (!b || b.tagName === "SUMMARY") return;
       var card = b.closest(".prob"), f = findProblem(c, card.dataset.pid); if (!f) return;
       var p = f.p, act = b.dataset.act;
-      function tog(sel) { var el = card.querySelector(sel); if (!el) return null; el.classList.toggle("hidden"); b.classList.toggle("on", !el.classList.contains("hidden")); return el; }
+      function tog(sel) { var el = card.querySelector(sel); if (!el) return null; el.classList.toggle("hidden"); var on = !el.classList.contains("hidden"); b.classList.toggle("on", on); b.setAttribute("aria-expanded", on ? "true" : "false"); return el; }   // 螢幕報讀器也知道開了沒
       if (act === "plain") { var pl = tog(".prob-plain"); if (pl && !pl.innerHTML) { pl.innerHTML = ico("book") + " " + md(p.plain, true); typeset(pl); } }
       else if (act === "hint") {
         var ol = card.querySelector(".prob-hints"), n = ol.children.length, hs = p.hints || [];
@@ -950,7 +1194,7 @@
         });
         g.style.display = any ? "" : "none";
       });
-      xsScan(list);   // 原本藏起來的題卡現在才量得到寬度
+      xsScan(list); mxOv(list);   // 原本藏起來的題卡現在才量得到寬度
     }
     ["#pf-step", "#pf-lv", "#pf-todo"].forEach(function (s) { $(s).addEventListener("change", apply); });
     var hit = pid ? findProblem(c, pid) : null;  // 搜尋結果 /probs/<題目 id>:篩到該章
@@ -980,7 +1224,7 @@
     if (!keys.length) return;
     keys.sort(function (a, b) { return b.length - a.length; });
     var re = new RegExp(keys.map(reEsc).join("|"), "gi"), used = {};
-    var SKIP = /^(PRE|CODE|A|SCRIPT|STYLE|MJX-CONTAINER|H[1-6]|BUTTON|TEXTAREA|SELECT|DT|SUMMARY)$/;
+    var SKIP = /^(PRE|CODE|A|SCRIPT|STYLE|MJX-CONTAINER|H[1-6]|BUTTON|TEXTAREA|SELECT|DT|SUMMARY|FIGCAPTION)$/;
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: function (n) {
         for (var p = n.parentNode; p && p !== el; p = p.parentNode) {
@@ -1012,19 +1256,65 @@
   function tabNotes(c, idx) {
     if (!c.notes.length) return '<p class="empty">此課尚無可顯示的筆記。</p>';
     idx = Math.min(idx || 0, c.notes.length - 1);
-    return '<div class="noteswrap"><div class="notelist">' + c.notes.map(function (n, i) {
+    return '<div class="noteswrap"><div class="nlwrap"><button type="button" class="nl-arr nl-prev" aria-label="往前捲" hidden>' + ico("chev-l") + '</button><button type="button" class="nl-arr nl-next" aria-label="往後捲" hidden>' + ico("chev-r") + '</button><div class="notelist">' + c.notes.map(function (n, i) {
       return '<button class="noteitem ' + (i === idx ? "active" : "") + '" data-i="' + i + '">' + esc(n.title) + (n.primary ? ' <span class="pill">主要</span>' : "") + "</button>";
-    }).join("") + '</div><article class="markdown-body" id="notebody">' + md(c.notes[idx].content) + "</article></div>";
+    }).join("") + '</div></div><article class="markdown-body" id="notebody">' + noteMd(c.notes[idx]) + "</article></div>";
   }
   // 手機的筆記清單是橫捲:選中項在畫面外就只橫向捲過去(不動整頁)
   function noteItemShow(list, b) {
     if (!b || list.scrollWidth <= list.clientWidth) return;
     var d = b.getBoundingClientRect().left - list.getBoundingClientRect().left;
-    if (d < 0 || d + b.offsetWidth > list.clientWidth) list.scrollLeft += d - 16;
+    // 兩端有捲動鍵時,選中的那顆從按鈕實色區外再空 2px 開始(同 nlScroll 的停點);按鈕底色在按鈕寬度收邊,不再往外漸層,左框不會被吃掉
+    var pad = nlBtnW(list) + 2;
+    if (d < (list.scrollLeft > 4 ? pad : 0) || d + b.offsetWidth > list.clientWidth - pad) list.scrollLeft += d - pad;
+    nlMore(list);
   }
+  // 手機筆記膠囊列:左右還有膠囊時,兩端是兩顆真的按鈕(‹ ›,40px 寬、整顆實色底):點了只捲動,不會點到底下露一半的膠囊而換篇
+  // 「減少動態效果」開著就直接跳,不做平滑捲動(步驟展開、膠囊列按鈕共用)
+  function scrollBeh() { return matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"; }
+  function nlMore(list) {
+    var w = list && list.parentNode; if (!w || !w.classList.contains("nlwrap")) return;
+    var nx = w.querySelector(".nl-next"), pv = w.querySelector(".nl-prev");
+    var showN = list.scrollLeft + list.clientWidth < list.scrollWidth - 4, showP = list.scrollLeft > 4;
+    // 鍵盤/讀螢幕的焦點停在要藏起來的那顆按鈕上:先移到另一顆按鈕(還看得到的話)或選中的膠囊,焦點不會掉回 body
+    var ae = document.activeElement, lose = (ae === nx && nx && !showN) || (ae === pv && pv && !showP);
+    if (lose) {
+      var to = ae === nx ? (showP ? pv : null) : (showN ? nx : null);
+      if (to) to.hidden = false;
+      else to = list.querySelector(".noteitem.active") || list.querySelector(".noteitem");
+      if (to) {
+        to.focus({ preventScroll: true });
+        // 落到膠囊上:把它捲進畫面,焦點框看得到(按鈕本來就在畫面內,不用捲)
+        if (to.classList.contains("noteitem")) to.scrollIntoView({ inline: "nearest", block: "nearest", behavior: scrollBeh() });
+      }
+    }
+    if (nx) nx.hidden = !showN;
+    if (pv) pv.hidden = !showP;
+  }
+  // 按「›」:右邊第一顆沒露完整的膠囊,捲到它的左緣停在左按鈕實色區右邊;按「‹」:左邊第一顆沒露完整的,捲到它的右緣停在右按鈕實色區左邊。
+  // 停在膠囊的邊界,不會切一半(找不到就退回捲 80% 寬)
+  // 按鈕寬:量看得到的那顆(和 style.css .nl-arr 的 width 一致);兩顆都藏(不會發生在按鈕被點時)才用預設 40
+  var NL_BTN = 40;
+  function nlBtnW(list) { var b = list.parentNode.querySelector(".nl-arr:not([hidden])"); return (b && b.offsetWidth) || NL_BTN; }
+  function nlScroll(list, dir) {
+    var L = list.getBoundingClientRect(), its = [].slice.call(list.querySelectorAll(".noteitem")), to = null, bw = nlBtnW(list);
+    // 停的位置:那顆膠囊從 bw + 2(按鈕實色寬 + 膠囊間距)開始,前一顆的外框整個藏在實色裡,不露殘框
+    if (dir > 0) { var n = its.filter(function (x) { return x.getBoundingClientRect().right > L.right - bw + 1; })[0]; if (n) to = list.scrollLeft + n.getBoundingClientRect().left - L.left - (bw + 2); }
+    else { var p = its.filter(function (x) { return x.getBoundingClientRect().left < L.left + bw - 1; }).pop(); if (p) to = list.scrollLeft + p.getBoundingClientRect().right - L.right + (bw + 2); }
+    if (to === null) to = list.scrollLeft + dir * list.clientWidth * 0.8;
+    list.scrollTo({ left: Math.max(0, to), behavior: scrollBeh() });
+  }
+  var nlRzT = 0;
+  window.addEventListener("resize", function () { if (!nlRzT) nlRzT = requestAnimationFrame(function () { nlRzT = 0; nlMore(main.querySelector(".notelist")); }); });   // 一個畫格最多算一次
   function bindNotes(c) {
     var list = main.querySelector(".notelist"); if (!list) return;
+    var nlT = 0;
+    list.addEventListener("scroll", function () { if (!nlT) nlT = requestAnimationFrame(function () { nlT = 0; nlMore(list); }); }, { passive: true });   // 一個畫格最多算一次
+    [].forEach.call(list.parentNode.querySelectorAll(".nl-arr"), function (b) {
+      b.addEventListener("click", function () { nlScroll(list, b.classList.contains("nl-next") ? 1 : -1); });
+    });
     noteItemShow(list, list.querySelector(".noteitem.active"));   // #/c/<課>/notes/<i> 深連結
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { nlMore(list); });
     list.addEventListener("click", function (e) {
       var b = e.target.closest(".noteitem"); if (!b) return;
       [].forEach.call(list.querySelectorAll(".noteitem"), function (x) { x.classList.remove("active"); });
@@ -1032,7 +1322,7 @@
       history.replaceState(null, "", "#/c/" + encodeURIComponent(c.id) + "/notes/" + b.dataset.i);
       courseTitle(c, "notes", null, parseInt(b.dataset.i, 10));   // 重新整理、分享都停在這篇;replaceState 不觸發 hashchange
       var nb = document.getElementById("notebody");
-      nb.innerHTML = md(c.notes[parseInt(b.dataset.i, 10)].content);
+      nb.innerHTML = noteMd(c.notes[parseInt(b.dataset.i, 10)]);
       typeset(nb).then(function () { annotateTerms(nb, c); });
       window.scrollTo(0, 0);
     });
@@ -1104,17 +1394,23 @@
   }
 
   /* ---- embed ---- */
+  // 手機直放(≤820 寬)或橫放(≤500 高,844×390 內嵌只剩一小條):不內嵌,改成卡片 + 開新視窗;轉向、縮放跨過門檻就重畫
+  var EMB_MQ = window.matchMedia ? matchMedia("(max-width:820px), (max-height:500px)") : null, EMB_CUR = null;
+  // 只做「卡片 → 內嵌」:桌機暫時變矮(放大 200%、分割畫面)時,不把正在用的 iframe 拆成卡片,使用者的操作才不會不見
+  function embedRedraw() {
+    if (EMB_CUR && document.body.contains(EMB_CUR.el) && EMB_CUR.el.querySelector(".embed-card") && !(EMB_MQ && EMB_MQ.matches)) EMB_CUR.el.innerHTML = tabEmbed(EMB_CUR.c);
+  }
+  if (EMB_MQ) { if (EMB_MQ.addEventListener) EMB_MQ.addEventListener("change", embedRedraw); else if (EMB_MQ.addListener) EMB_MQ.addListener(embedRedraw); }
   function tabEmbed(c) {
-    // 外部工具在手機上不內嵌(太擠),改成大按鈕開新視窗
-    var narrow = !!(window.matchMedia && window.matchMedia("(max-width: 820px)").matches);
-    return c.embeds.map(function (e) {
+    var narrow = !!(EMB_MQ && EMB_MQ.matches);
+    return (narrow ? '<p class="embed-why">這些互動工具需要整個畫面，手機上請開新視窗使用，可以橫放；用完關掉那個分頁就會回到這裡。</p>' : "") + c.embeds.map(function (e) {
       var meta = e.external ? '<div class="embed-meta">' + (e.desc ? esc(e.desc) + "<br>" : "") +
         "外部網站（非本站製作）· 作者 " + esc(e.author || "—") + (e.license ? " · 授權 " + esc(e.license) : "") +
         (e.source ? ' · <a href="' + attr(e.source) + '" target="_blank" rel="noopener">原始碼' + EXT + '</a>' : "") + "</div>" : "";
-      var body = e.external && narrow
-        ? '<a class="btn embed-big" href="' + attr(e.rel) + '" target="_blank" rel="noopener">在新視窗開啟 ' + esc(e.title) + EXT + "</a>"
-        : '<iframe src="' + e.rel + '" loading="lazy"></iframe>';
-      return '<div class="embedwrap"><h3>' + esc(e.title) + '<a class="embed-open" href="' + e.rel + '" target="_blank" rel="noopener">開新視窗' + EXT + '</a></h3>' + meta + body + "</div>";
+      // 手機(≤820,多半從 LINE 開):不內嵌,3D 畫布和控制面板在 390 寬會疊在一起、右邊被切;改成一張卡 + 開新視窗的大按鈕
+      if (narrow) return '<div class="embedwrap embed-card"><h3>' + esc(e.title) + "</h3>" + meta + (!e.external && e.desc ? '<p class="embed-d">' + esc(e.desc) + "</p>" : "") +
+        '<a class="btn embed-big" href="' + attr(e.rel) + '" target="_blank" rel="noopener" aria-label="' + attr("開新視窗：" + e.title + "（另開分頁）") + '">' + ico("ext") + " 開新視窗</a></div>";
+      return '<div class="embedwrap"><h3>' + esc(e.title) + '<a class="embed-open" href="' + attr(e.rel) + '" target="_blank" rel="noopener">開新視窗' + EXT + '</a></h3>' + meta + '<iframe src="' + attr(e.rel) + '" loading="lazy" title="' + attr(e.title) + '"></iframe></div>';
     }).join("");
   }
   // 章末:這一步有對應的互動工具就提示去玩
@@ -1124,6 +1420,576 @@
         '<span class="pc-t"><b>動手玩：' + esc(e.title) + "</b>" + (e.desc ? '<span class="pc-sub">' + esc(e.desc) + "</span>" : "") + "</span>" +
         '<span class="pc-go">打開互動工具 ' + ico("arr-r") + "</span></a>";
     }).join("");
+  }
+
+  /* ---------- MIT 式單元頁(第 1 期原型):#/c/<課>/u/<步>[/<段>];行事曆分頁 #/c/<課>/cal[/demo] ----------
+     資料(2026-11-17 起每單元一個檔):data/index.js 的 SITE_INDEX.courses[].units = {file, v, steps, demo?};
+     那個 file 是小檔 SITE_UNITS[課] = {calendar, units:{n:{…, file, v, en?}}, reviews:{n:{…, file, v, en?}}},行事曆只要它;
+     單元頁再載 SITE_UNIT["<課>/<n>"]、練習卷再載 SITE_REVIEW["<課>/<n>"],英文原文(SITE_UNIT_EN / SITE_REVIEW_EN)按開關才下載。
+     檔名和版本一律從小檔拿,不自己拼。所有資料文字都跳脫後才顯示,連結一律新分頁 + noopener */
+  var USEC = [["goals", "目標"], ["lecture", "講課"], ["recitation", "習題課"], ["check", "檢測"], ["hw", "作業"], ["quiz", "小考"], ["reading", "閱讀"], ["sources", "出處"]];
+  var USEC_H = { goals: "單元目標", lecture: "講課重點", recitation: "習題課", check: "概念檢測", hw: "作業", quiz: "小考", reading: "閱讀", sources: "出處與授權" };
+  var UINTRO = {   // 段首固定說明(規格 §2:網站樣板提供,單元檔不寫)
+    check: "看完講課重點、寫作業之前，自己一個人作答。答錯的題先弄懂，再開始寫作業。",
+    hw: "先自己寫。卡住時看提示。寫完按「我已經自己寫過」再對解答。可以和同學討論，但要自己寫一遍。",
+    quiz: "計時作答，先寫符號式再代數字。寫完按「我已經自己寫過」再看參考答案和評分標準，自己找出會被扣分的地方。"
+  };
+  var UHOURS = [["lecture", "講課"], ["recitation", "習題課"], ["concept", "概念檢測"], ["homework", "作業"], ["quiz", "小考"], ["reading", "閱讀"]];
+  var UCLS = { stust: "STUST 講義", mit: "MIT 衍生", own: "本站自編", ext: "技術文件／論文" };   // ext:廠商技術文件、期刊論文(規格 §11,著作權屬原公司、原出版社)
+  var UWEIGHT = ["補充", "重要", "必會"];
+  function unitsInfo(c) {
+    var cs = (window.SITE_INDEX && window.SITE_INDEX.courses) || [];
+    for (var i = 0; i < cs.length; i++) if (cs[i].id === c.id) return cs[i].units || null;
+    return null;
+  }
+  function hasUnit(c, step) { var u = unitsInfo(c); return !!(u && (u.steps || []).indexOf(step) >= 0); }
+  function hrs(n) { return "約 " + Math.round(+n || 0) + " 小時"; }   // 單元頁和行事曆同一種寫法(行事曆的時數是六項加總四捨五入)
+  function unitHref(c, step, sec) { return "#/c/" + encodeURIComponent(c.id) + "/u/" + step + (sec ? "/" + sec : ""); }
+  function reviewHref(c, n) { return "#/c/" + encodeURIComponent(c.id) + "/review/" + n; }
+  // 有單元頁就連單元頁,沒有(或 draft)就連學習路徑那一步
+  function stepHref(c, step, draft, sec) {
+    if (!draft && hasUnit(c, step)) return unitHref(c, step, sec);
+    var si = -1; c.steps.forEach(function (s, i) { if (s.step === step) si = i; });
+    return "#/c/" + encodeURIComponent(c.id) + "/steps" + (si >= 0 ? "/" + si : "");
+  }
+  // 題目裡 (a)(b)…、(i)(ii)… 開頭的行各自成段(原本只是換行,手機上小題黏在一起)
+  function uSubparts(q) { return String(q || "").replace(/\n(?=\((?:[a-h]|i{1,3}|iv|vi{0,3}|ix|x)\)\s?)/g, "\n\n"); }
+  var dataLoads = {};
+  function loadData(f) {   // f = {file, v}:插 <script>,同一檔只下載一次;失敗可以重試
+    if (!f || !f.file || !/^data\/[\w.-]+\.js$/.test(f.file)) return Promise.reject(new Error("bad file"));
+    var src = f.file + (f.v ? "?v=" + encodeURIComponent(f.v) : "");
+    if (dataLoads[src]) return dataLoads[src];
+    return (dataLoads[src] = new Promise(function (ok, bad) {
+      var s = document.createElement("script"); s.src = src;
+      s.onload = function () { ok(); };
+      s.onerror = function () { delete dataLoads[src]; s.parentNode.removeChild(s); bad(new Error(src)); };
+      document.head.appendChild(s);
+    }));
+  }
+  function uLoadFail(box, msg, retry) {
+    box.innerHTML = '<div class="boot-fail" role="alert"><h2>' + esc(msg) + '</h2><p>網路中斷或檔案沒有下載成功。</p><p class="bf-acts"><button type="button">重試</button></p></div>';
+    box.querySelector("button").addEventListener("click", retry);
+  }
+  function safeUrl(u) { return /^https:\/\/[^\s"<>]+$/.test(u || "") ? u : ""; }
+  function extLink(url, text) { var u = safeUrl(url); return u ? '<a href="' + attr(u) + '" target="_blank" rel="noopener">' + esc(text) + EXT + "</a>" : esc(text); }
+  // 來源標記:收起時一行(文字前綴 + 左框樣式區分三類,不只靠顏色),展開看細節
+  function srcTag(o) {
+    var cls = UCLS[o.cls] ? o.cls : "own";
+    return '<details class="src src-' + cls + '"><summary>' + sumChev() + '<span class="src-line">' + esc(o.line || "來源：" + UCLS[cls]) + "</span></summary>" +
+      '<dl class="src-d">' + (o.detail || []).map(function (d) { return "<dt>" + esc(d.k) + "</dt><dd>" + extLink(d.url, d.v) + "</dd>"; }).join("") + "</dl></details>";
+  }
+  function uKey(c, step, k) { return "stust_u_" + c.id + "_" + step + "_" + k; }
+  function uGet(c, step, k) { try { return JSON.parse(lsGet(uKey(c, step, k)) || "null"); } catch (e) { return null; } }
+  function uSet(c, step, k, v) { lsSet(uKey(c, step, k), JSON.stringify(v)); }
+
+  // MIT 單元頁和練習卷的麵包屑:首頁 › 課名 › 行事曆 › 目前頁(cur 已跳脫)
+  function unitCrumb(c, cur) { var cid = "#/c/" + encodeURIComponent(c.id); return crumbHtml([[cid, esc(c.title)], [cid + "/cal", "行事曆"], [null, cur]]); }
+  var uHold = null;   // 直跳區塊的網址 {id, seen}:那一塊出現在畫面上、又捲離之前,捲動標記不改網址
+  function renderUnit(c, step, sec) {
+    uHold = sec && !USEC.some(function (s) { return s[0] === sec; }) ? { id: sec, seen: false } : null;
+    var info = unitsInfo(c), si = -1;
+    c.steps.forEach(function (s, i) { if (s.step === step) si = i; });
+    if (!info || (info.steps || []).indexOf(step) < 0) {   // 這一步沒有單元頁:回學習路徑那一步
+      history.replaceState(null, "", "#/c/" + encodeURIComponent(c.id) + "/steps" + (si >= 0 ? "/" + si : ""));
+      return renderCourse(c.id, "steps", si >= 0 ? si : 0, null, null);
+    }
+    var st = c.steps[si] || {}, key = location.hash.split("/").slice(0, 5).join("/");
+    setTitle([st.title || "第 " + step + " 步", c.title]);
+    main.innerHTML = '<header class="chead">' + unitCrumb(c, esc(st.title || "第 " + step + " 步")) +
+      "<h1>" + esc(st.title || "第 " + step + " 步") + '</h1></header><div id="ubody"><p class="boot" role="status">單元資料下載中…</p></div>';
+    var box = document.getElementById("ubody");
+    function go() {
+      box.innerHTML = '<p class="boot" role="status">單元資料下載中…</p>';
+      var ust;   // 單元的小檔資訊 {title, …, file, v, en?}:先載課程的 units.js(小檔),再載這個單元自己的檔
+      loadData(info).then(function () {
+        var U = window.SITE_UNITS && window.SITE_UNITS[c.id];
+        ust = U && U.units && U.units[String(step)];
+        return ust ? loadData(ust) : null;
+      }).then(function () {
+        if (location.hash.split("/").slice(0, 5).join("/") !== key) return;   // 下載期間換頁了
+        var u = ust && window.SITE_UNIT && window.SITE_UNIT[c.id + "/" + step];
+        if (!u) return uLoadFail(box, "找不到這個單元的資料", go);
+        main.innerHTML = unitHtml(c, u, step, ust);
+        bindUnit(c, u, step, ust);
+        var t = typeset(main);
+        if (sec && sec !== "goals") { uJump(sec, false); t.then(function () { uJump(sec, false); }); }
+      }, function () { uLoadFail(box, "單元資料載入失敗", go); });
+    }
+    go();
+  }
+  function uJump(sec, focus) {
+    var el = document.getElementById("u-" + sec); if (!el) return;
+    el.scrollIntoView({ block: "start", behavior: "auto" });
+    if (focus) { var h = el.querySelector("h2"); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
+  }
+  function unitHtml(c, u, step, info) {   // info = 這個單元的小檔資訊(en 是英文原文檔)
+    var tot = 0; UHOURS.forEach(function (k) { tot += +(u.hours || {})[k[0]] || 0; });
+    var hasEn = info.en && [].concat(u.lecture || [], u.recitationIntro || [], u.recitation || [], u.concept || [], u.homework || [], u.quiz || []).some(function (x) { return x.en; });
+    setTitle([u.title || u.unitTitle, c.title]);
+    var h = '<header class="chead unit-head">' + unitCrumb(c, esc(u.title || u.unitTitle)) +
+      '<p class="unit-kicker">第 ' + step + " 單元 · " + (u.template === "light" ? "輕量單元（以題庫和閱讀為主）" : "MIT 式單元（試作）") + "</p><h1>" + esc(u.title || u.unitTitle) + "</h1>" +
+      '<p class="sub">建議時數' + hrs(tot) + "，一頁讀到底；用上方膠囊跳到各段。</p></header>";
+    h += '<nav class="uchips" id="uchips" aria-label="單元段落"><div class="uchips-in">' + USEC.filter(function (s) { return uHas(u, s[0]); }).map(function (s) {
+      return '<a class="uchip" href="' + unitHref(c, step, s[0]) + '" data-sec="' + s[0] + '">' + s[1] + "</a>";
+    }).join("") + "</div></nav>";
+    if (hasEn) h += '<div class="utools"><button type="button" class="pbtn uen-btn" aria-pressed="false">顯示英文原文</button><span class="utools-n">只有翻譯自 MIT 的段落有英文原文</span></div>';
+    h += usec("goals", goalsHtml(c, u, step));
+    h += usec("lecture", (u.lecture || []).map(blockHtml).join(""));
+    h += usec("recitation", (u.recitationIntro || []).map(blockHtml).join("") + (u.recitation || []).map(function (p) { return uprobHtml(c, p, "rec"); }).join(""));
+    if (uHas(u, "check")) h += usec("check", uIntro("check") + '<p class="uscore" id="uscore" aria-live="polite">已作答 0 / ' + (u.concept || []).length + "</p>" + (u.concept || []).map(function (p) { return uprobHtml(c, p, "check"); }).join(""));
+    if (uHas(u, "hw")) h += usec("hw", uIntro("hw") + (u.homework || []).map(function (p) { return uprobHtml(c, p, "hw"); }).join(""));
+    h += usec("quiz", uIntro("quiz") + (u.quiz || []).map(function (p) { return uprobHtml(c, p, "quiz"); }).join(""));
+    h += usec("reading", readingHtml(u));
+    if (u.muddy) h += muddyHtml();
+    h += usec("sources", sourcesHtml(u));
+    return '<div class="unit">' + h + "</div>";
+  }
+  // 沒有題目的段整段不顯示(輕量單元 template "light":作業是空陣列、概念檢測可以 0 題;規格 §13.2),膠囊也拿掉
+  function uHas(u, sec) { return sec === "check" ? (u.concept || []).length > 0 : sec === "hw" ? (u.homework || []).length > 0 : true; }
+  function usec(id, body) { return '<section class="usec" id="u-' + id + '" aria-labelledby="uh-' + id + '"><h2 id="uh-' + id + '">' + USEC_H[id] + "</h2>" + body + "</section>"; }
+  function uIntro(k) { return '<p class="uintro">' + ico("info") + " " + UINTRO[k] + "</p>"; }
+  function goalsHtml(c, u, step) {
+    var got = uGet(c, step, "obj") || {}, have = {};
+    // 「練習：」只列這個單元真的有的題目和區塊(輕量單元沒有作業,不留連不到的連結)
+    [].concat(u.lecture || [], u.recitationIntro || [], u.recitation || [], u.concept || [], u.homework || [], u.quiz || []).forEach(function (x) { have[x.id] = 1; });
+    function cov(o) { return (o.covers || []).filter(function (id) { return have[id]; }); }
+    var lab = uLabels(u);   // 「練習：」顯示段落小標題或「段名：題目標題」,不顯示 VIB-8-04 這種 id(和出處段同一套)
+    var h = '<h3 class="usub">學完這個單元，你要能：</h3><ul class="uobj">' + (u.objectives || []).map(function (o) {
+      return '<li><label><input type="checkbox" data-obj="' + attr(o.id) + '"' + (got[o.id] ? " checked" : "") + '><span class="uobj-t"><b>' + esc(o.id) + "</b> " + keepTail(inl(o.text)) + "</span></label>" +
+        (cov(o).length ? '<span class="uobj-cov">練習：' + cov(o).map(function (id) { return '<a href="#" class="ujump" data-jump="' + attr(id) + '">' + (lab[id] || esc(id)) + "</a>"; }).join("、") + "</span>" : "") + "</li>";
+    }).join("") + "</ul>";
+    if ((u.prereq || []).length) h += '<h3 class="usub">先備知識</h3><ul class="ulist">' + u.prereq.map(function (p) { return "<li>" + inl(p) + "</li>"; }).join("") + "</ul>";
+    h += '<h3 class="usub">建議時數（小時）</h3><dl class="uhours">' + UHOURS.filter(function (k) { return +(u.hours || {})[k[0]] > 0; }).map(function (k) { return "<div><dt>" + k[1] + "</dt><dd>" + esc((u.hours || {})[k[0]] || 0) + "</dd></div>"; }).join("") + "</dl>";
+    var symMit = u.symMit !== false;   // build 標 symMit:false = 這單元沒有 MIT 寫法(例如 VIB u11 只引 STUST 講義):不放 MIT 欄;舊資料沒有這個欄位就照舊
+    if ((u.symbols || []).length) h += '<h3 class="usub">' + (symMit ? "符號對照：本課 ↔ MIT" : "符號與單位") + "</h3>" +
+      utableHtml(symMit ? ["意思", "本課", "MIT", "單位"] : ["意思", "本課", "單位"], u.symbols.map(function (s) { return symMit ? [inl(s.mean), "\\(" + esc(s.stust) + "\\)", "\\(" + esc(s.mit) + "\\)", esc(s.unit || "")] : [inl(s.mean), "\\(" + esc(s.stust) + "\\)", esc(s.unit || "")]; }), "usym", true) +
+      (symMit ? '<p class="unote">' + ((u.sourceList || []).some(function (s) { return s.cls === "ext"; }) ? "主文用本課教材的符號；讀 MIT 原文時對照這張表。" : "主文用本課（STUST）的符號；讀 MIT 原文時對照這張表。") + "</p>" : "");
+    return h;
+  }
+  function enSlot(o) { return o.en ? '<div class="uen hidden" data-en="' + attr(o.id) + '"></div>' : ""; }
+  function blockHtml(b) {
+    var w = b.weight === 0 || b.weight === 1 || b.weight === 2 ? '<span class="uw uw-' + b.weight + '">' + UWEIGHT[b.weight] + "</span>" : "";
+    var figs = (b.figs || []).filter(function (f) { return f && (f.linkOnly ? f.href : f.url || f.img); });
+    var pl = placeFigs(mdCards(md(b.md)), figs.filter(function (f) { return !f.linkOnly; }));   // 有 anchor 的圖插在引用它的那一段 / 那一項正下方
+    var rest = pl.rest.concat(figs.filter(function (f) { return f.linkOnly; }));
+    var hasCol = pl.rest.length > 0;   // 還有沒錨定的圖:照舊放右欄(桌機)/ 段落下方(窄畫面)
+    var t = w + '<div class="markdown-body">' + pl.html + "</div>" + enSlot(b) + (hasCol ? "" : ufigsHtml(b, rest, true)), f = hasCol ? ufigsHtml(b, rest) : "";
+    // 週次章放在文字欄裡,不然整個格線會避開浮動的章、少一截寬;「來源」框放在圖後面
+    return f ? '<div class="ublk has-figs" id="u-' + attr(b.id) + '"><div class="ublk-g"><div class="ublk-t">' + t + "</div>" + f + "</div>" + srcTag(b) + "</div>"
+      : '<div class="ublk' + (pl.placed ? " has-figs" : "") + '" id="u-' + attr(b.id) + '">' + t + srcTag(b) + "</div>";
+  }
+  // 講義原圖(規格 §14):{url|img, w, h, urlSm?, wSm?, hSm?, caption, alt, src|doc, page, crop, credit?, href?, anchor?};{linkOnly, href, caption, src, page} 只給連結;b.figsMore = 沒放出來的頁數
+  // 右欄(沒錨定的圖):每段最多放 2 張縮圖,其餘收成「還有 N 張圖,點開放大看」,從第 3 張開燈箱。
+  // inline = 圖都已經插進文字裡了,只剩只給連結的頁和「講義另有 N 頁」:放在文字後面,不開右欄
+  var UFIG_MAX = 2;
+  function ufigsHtml(b, list, inline) {
+    var imgs = list.filter(function (f) { return !f.linkOnly; }), links = list.filter(function (f) { return f.linkOnly; });
+    if (!imgs.length && !links.length && !b.figsMore) return "";
+    var h = imgs.map(function (f, k) { return k >= UFIG_MAX ? '<span class="ufig-i" hidden ' + figData(f) + "></span>" : figHtml(f); }).join("");
+    // 圖欄的尾巴放在同一塊(.ufig-foot):按鈕 =「這段還有幾張圖可以放大看」;說明 =「講義裡還有幾頁沒做成圖,要看去來源」,兩件事用字分開
+    var foot = "";
+    if (imgs.length > UFIG_MAX) foot += '<button type="button" class="pbtn ufig-more-b" aria-haspopup="dialog" data-k="' + UFIG_MAX + '">' + ico("zoom-in") + " 還有 " + (imgs.length - UFIG_MAX) + " 張圖，點開放大看</button>";
+    if (b.figsMore) foot += '<p class="ufig-more">講義另有 ' + (+b.figsMore) + " 頁相關內容沒放上來，見下方「來源」</p>";
+    h += links.map(function (f) { return '<p class="ufig-link"><a href="' + attr(f.href) + '" target="_blank" rel="noopener">' + esc(figWhere(f) + (f.caption ? "：" + f.caption : "")) + "（另開分頁）" + EXT + "</a></p>"; }).join("");
+    if (foot) h += '<div class="ufig-foot">' + foot + "</div>";
+    return inline ? '<div class="ufigs-tail">' + h + "</div>" : '<aside class="ufigs" aria-label="講義原圖">' + h + "</aside>";
+  }
+  function upart(t, body) { return body ? '<div class="upart"><h4>' + t + '</h4><div class="markdown-body">' + body + "</div></div>" : ""; }
+  function uList(a) { return Array.isArray(a) ? (a.length ? "<ul>" + a.map(function (x) { return "<li>" + inl(x) + "</li>"; }).join("") + "</ul>" : "") : md(a); }
+  function uprobHtml(c, p, kind, num) {   // num:練習卷的題號(有它就是練習卷的題目)
+    var h = '<article class="uprob uprob-' + kind + '" id="u-' + attr(p.id) + '" data-pid="' + attr(p.id) + '"><div class="uprob-h">' + '<span class="uprob-id">' + esc(p.id) + "</span><h3>" + (num ? '<span class="uprob-no">第 ' + num + " 題</span> " : "") + esc(p.title || "") + "</h3>" +   // 題號放進 h3:讀屏的標題清單念得到「第 n 題」
+      (p.level ? '<span class="uprob-lv">' + esc(p.level) + "</span>" : "") + (kind === "quiz" && p.time ? '<span class="uprob-lv">' + esc(p.time) + " 分鐘 · " + esc(p.points || "") + " 分</span>" : "") + "</div>";
+    if (p.fromBank) h += '<p class="ufrom">延伸自例題 <a href="#/c/' + encodeURIComponent(c.id) + "/probs/" + encodeURIComponent(p.fromBank) + '">' + esc(p.fromBank) + "</a></p>";
+    if (num) h += revFrom(c, p);
+    h += '<div class="markdown-body uq">' + md(uSubparts(p.q), true) + "</div>" + enSlot(p);
+    if (kind === "rec") {
+      h += upart("怎麼想", md(p.think)) + upart("推導", md(p.solution)) + upart("檢查", md(p.check)) + upart("答案", md(p.answer)) + upart("常見錯誤", uList(p.pitfalls));
+    } else if (kind === "check") {
+      h += '<div class="uopts" role="group" aria-label="選項">' + (p.options || []).map(function (o, k) { return '<button type="button" class="qopt" data-k="' + k + '">' + String.fromCharCode(65 + k) + ". " + inl(o) + "</button>"; }).join("") + "</div>" +
+        '<div class="qexp uexp" aria-live="polite" tabindex="-1"></div>';   // live 區塊一直在,只換內容(空的時候不佔位)
+    } else {
+      if ((p.hints || []).length) h += '<ol class="prob-hints"></ol><div class="prob-acts"><button type="button" class="pbtn" data-uact="hint">提示 <span class="hcnt">0/' + p.hints.length + "</span></button></div>";
+      h += '<div class="ugate"><button type="button" class="btn" data-uact="tried" aria-expanded="false" aria-controls="ug-' + attr(p.id) + '">我已經自己寫過，看解答</button>' +
+        '<span class="ugate-n">這不是真的鎖，只是提醒自己先寫。</span></div><div class="ugated hidden" id="ug-' + attr(p.id) + '"></div>';
+    }
+    return h + srcTag(p) + "</article>";
+  }
+  // 單元頁的小表格(符號對照、評分標準):桌機是表格;手機(≤640px,style.css)每列變一張卡,每格前面顯示欄名(data-label)。
+  // 格子內容包在 .ut-v 裡(手機上 td 是兩欄 grid,不包的話公式、連結會各自變成一格);空格加 .ut-empty,手機上不顯示。
+  // titleNoLabel:第一欄當卡片標題、不顯示欄名(符號表的「意思」)
+  // 單元內文(markdown)裡的表格也用 utableHtml:手機排成卡片,不必左右滑(u11 11.3 參數表)。兩欄的表加 umd2:內容自成一行、不掛欄名。表頭有公式的表不改
+  // 表頭文字去掉 TeX 當卡片欄名:「自由響應 $x(t)$（$x_0$、$v_0$ 為初始條件）」→「自由響應」;
+  // 含公式的括號整段拿掉;去完是空的(整格都是公式)就留公式本身的字母
+  function texLabel(t) {
+    var x = t.replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, "\u0000");
+    if (x === t) return t;
+    x = x.replace(/[（(][^（）()]*\u0000[^（）()]*[）)]/g, "").replace(/\u0000/g, "").replace(/\s+/g, " ").replace(/^[\s、，,：:]+|[\s、，,：:]+$/g, "");
+    // 整格都是公式:\omega_n → ωn(希臘字母等用 TEX_U 轉成字元,拿掉 _ ^ { })
+    return x || t.replace(/\\[()[\]]|\$/g, "").replace(/\\([a-zA-Z]+)/g, function (m, n) { return TEX_U.hasOwnProperty(n) ? TEX_U[n] : n; }).replace(/[{}^_]/g, "").replace(/\s+/g, " ").trim();
+  }
+  // keepSmall(筆記):≤3 欄的小表(筆記 09 符號表,轉卡片變 5 張卡反而難讀)、只有一列資料的橫向表(筆記 12 μ 表,轉卡片後看不出欄名)保留原表,
+  // 手機上超寬就左右滑 + 右緣淡出 +「左右滑看更多」(tblHint)
+  function mdCards(html, keepSmall) {
+    if (html.indexOf("<table") < 0) return html;
+    var box = document.createElement("div"); box.innerHTML = html;
+    [].forEach.call(box.querySelectorAll("table"), function (tb) {
+      var ths = [].slice.call(tb.querySelectorAll("thead th")), labels = ths.map(function (x) { return x.textContent.trim(); });
+      if (!labels.join("")) return;   // 表頭全空:不轉卡片
+      if (keepSmall && (ths.length <= 3 || tb.querySelectorAll("tbody tr").length <= 1)) return;
+      labels = labels.map(texLabel);   // 卡片的欄名(::before)只能放純文字:去掉公式;桌機表頭照樣排公式
+      var trs = [].slice.call(tb.querySelectorAll("tbody tr")), rows = trs.map(function (tr) { return [].map.call(tr.children, function (x) { return x.innerHTML; }); });
+      var w = document.createElement("div"); w.innerHTML = utableHtml(ths.map(function (x) { return x.innerHTML; }), rows, "umd" + (ths.length === 2 ? " umd2" : ""), true, labels);
+      var out = w.firstChild, src = ths.concat([].concat.apply([], trs.map(function (tr) { return [].slice.call(tr.children); }))), dst = [].slice.call(out.querySelectorAll("th, td"));
+      src.forEach(function (x, i) { ["align", "style"].forEach(function (a) { if (dst[i] && x.hasAttribute(a)) dst[i].setAttribute(a, x.getAttribute(a)); }); });   // 對齊照原表
+      tb.parentNode.replaceChild(out, tb);
+    });
+    return box.innerHTML;
+  }
+  function utableHtml(heads, rows, cls, titleNoLabel, labels) {   // labels:欄名純文字(heads 是 HTML 時給)
+    // 手機卡片的欄名欄 4.6em 放不下 5 個字以上(「講義極點圖例」會折成兩行):這種表改成欄名在上、內容在下(style.css .ut-ltop)
+    if ((labels || heads).some(function (x, i) { return !(i === 0 && titleNoLabel) && String(x).replace(/<[^>]*>/g, "").length > 5; })) cls += " ut-ltop";
+    return '<div class="utable-w"><table class="utable ' + cls + '"><thead><tr>' + heads.map(function (x) { return "<th>" + x + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      rows.map(function (r) {
+        return "<tr>" + r.map(function (v, i) {
+          return '<td data-label="' + (i === 0 && titleNoLabel ? "" : attr((labels || heads)[i])) + '"' + ((i === 0 || v === "") ? ' class="' + [i === 0 ? "ut-t" : "", v === "" ? "ut-empty" : ""].join(" ").trim() + '"' : "") + '><span class="ut-v">' + v + "</span></td>";
+        }).join("") + "</tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  function ugatedHtml(p) {
+    var by = p.solutionBy === "own" && p.cls === "mit" ? "解答為本站自編，原課程未公布解答。" : p.solutionBy === "source" && p.cls === "mit" ? "解答改寫自原課程公布的解答。" : "";
+    var h = (by ? '<p class="unote">' + ico("info") + " " + by + "</p>" : "") + upart("解答", md(p.solution)) + upart("答案", md(p.answer)) + upart("常見錯誤", uList(p.pitfalls));
+    if (Array.isArray(p.rubric) && p.rubric.length) {
+      h += '<div class="upart"><h4>評分標準</h4>' + utableHtml(["小題", "配分", "滿分的寫法", "部分分", "扣分"],
+        p.rubric.map(function (r) { return [esc(r.part || ""), esc(r.points || ""), inl(r.full || ""), inl(r.partial || ""), inl(r.deduct || "")]; }), "urub") + "</div>";
+    } else if (p.rubric) h += upart("評分重點", md(p.rubric));
+    return h;
+  }
+  // ext 閱讀項目是廠商文件還是論文:build 有給 kind 就用;沒給就看連結(doi.org = 論文,其他網址 = 廠商官網)
+  function extKind(r) {
+    var k = r.kind || (/^https:\/\/doi\.org\//.test(r.url || "") ? "paper" : r.url ? "vendor" : "");
+    return k === "paper" ? "期刊論文" : k === "vendor" ? "技術文件" : UCLS.ext;
+  }
+  function readingHtml(u) {
+    var rs = (u.reading || []).map(function (r, i) { r._i = i; return r; });
+    function grp(tier, t) {
+      var a = rs.filter(function (r) { return r.tier === tier; }); if (!a.length) return "";
+      return '<h3 class="usub">' + t + '</h3><ul class="uread">' + a.map(function (r) {
+        var cls = UCLS[r.cls] ? r.cls : "own";
+        return '<li id="u-reading-' + r._i + '"><span class="src-pill src-' + cls + '">' + (cls === "ext" ? extKind(r) : UCLS[cls]) + "</span> <b>" + extLink(r.url, r.label) + "</b>" +
+          (r.range ? '<span class="uread-r">範圍：' + esc(r.range) + "</span>" : "") + (r.why ? "<p>" + esc(r.why) + "</p>" : "") + "</li>";
+      }).join("") + "</ul>";
+    }
+    return grp("must", "必讀") + grp("optional", "選讀");
+  }
+  function muddyHtml() {
+    return '<div class="umuddy" id="u-muddy"><h3 class="usub"><label for="umuddy-t">這個單元最不懂的一點</label></h3>' +
+      '<p class="unote">只存在這個瀏覽器，不會送出到任何地方。在 LINE 裡打開時，關掉後可能會不見。</p>' +
+      '<textarea id="umuddy-t" rows="4" placeholder="例如：為什麼臨界阻尼不會振盪？"></textarea>' +
+      '<div class="prob-acts"><button type="button" class="pbtn" data-uact="muddy-ai">' + ico("msg") + ' 問 AI</button><button type="button" class="pbtn" data-uact="muddy-copy">' + ico("copy") + " 複製文字</button></div>" +
+      '<p class="unote" id="umuddy-st" aria-live="polite"></p></div>';
+  }
+  // 頁尾授權說明(規格 §11.4 的句子;後面一句是 MIT 翻譯的說明)
+  var ULIC = '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0' + EXT + "</a>授權只涵蓋『MIT 衍生』和『本站自編』兩類內容；STUST 講義、廠商技術文件、期刊論文的文字和圖片，著作權屬原作者、原公司、原出版社。MIT 內容的翻譯是本站自行翻譯，未經 MIT 審閱。";
+  // 出處段「用在」顯示的名稱(不顯示 lec-2.1-a、reading[0] 這種 id):區塊用自己的小標題,沒有小標題就用前一個小標題加「（續）」;
+  // 題目用「段名：題目標題」;閱讀用「閱讀：書名」。回 {id: html}
+  function uLabels(u) {
+    var lab = {};
+    [["lecture", "講課開頭"], ["recitationIntro", "習題課開頭"]].forEach(function (g) {
+      var last = "";
+      (u[g[0]] || []).forEach(function (b) {
+        var m = /^#{2,4}\s+(.+)$/m.exec(b.md || "");
+        if (m) last = m[1].replace(/\s*#+\s*$/, "").trim();
+        lab[b.id] = m ? inl(last) : last ? inl(last) + "（續）" : g[1];
+      });
+    });
+    [["recitation", "習題課"], ["concept", "概念檢測"], ["homework", "作業"], ["quiz", "小考"]].forEach(function (g) {
+      (u[g[0]] || []).forEach(function (p) { lab[p.id] = g[1] + "：" + (p.title ? inl(p.title) : esc(p.id)); });
+    });
+    (u.reading || []).forEach(function (r, i) { lab["reading[" + i + "]"] = "閱讀：" + esc(r.label || ""); });
+    return lab;
+  }
+  function sourcesHtml(u) {
+    var lab = uLabels(u);
+    var h = '<p class="unote">每段內容結尾的「來源」可以點開看細節；這裡是整個單元的完整清單，點「用在」可以跳到那一段。</p>';
+    ["stust", "ext", "mit", "own"].forEach(function (k) {
+      var a = (u.sourceList || []).filter(function (s) { return s.cls === k; }); if (!a.length) return;
+      h += '<h3 class="usub">' + { stust: "STUST 講義", ext: "廠商技術文件與期刊論文", mit: "MIT OpenCourseWare 衍生", own: "本站自編" }[k] + "</h3>" +
+        '<ul class="usrc">' + a.map(function (s) {
+          return '<li class="src-' + k + '"><span class="usrc-l">' + extLink(s.url, s.label) + "</span>" +
+            ((s.usedBy || []).length ? '<span class="usrc-u">用在：' + s.usedBy.filter(function (id, i, a) {   // 同一段的續塊名稱相同,只列第一塊
+              return a.slice(0, i).every(function (x) { return (lab[x] || x) !== (lab[id] || id); });
+            }).map(function (id) { return '<a href="#" class="ujump" data-jump="' + attr(String(id).replace(/\[(\d+)\]$/, "-$1")) + '">' + (lab[id] || esc(id)) + "</a>"; }).join("、") + "</span>" : "") + "</li>";
+        }).join("") + "</ul>";
+    });
+    h += '<p class="ulic">' + ULIC + "</p>";
+    return h;
+  }
+
+  function bindUnit(c, u, step, info) {
+    var root = main.querySelector(".unit"); if (!root) return;
+    var all = {}; [].concat(u.recitation || [], u.concept || [], u.homework || [], u.quiz || []).forEach(function (p) { all[p.id] = p; });
+    var tried = uGet(c, step, "tried") || {}, answered = {}, nCon = (u.concept || []).length, nAns = 0;
+    Object.keys(tried).forEach(function (id) { var a = root.querySelector('.uprob[data-pid="' + id + '"]'); if (a && all[id]) uOpenGate(a, all[id], false); });
+    root.addEventListener("click", function (e) {
+      var j = e.target.closest(".ujump");
+      if (j) {
+        e.preventDefault();
+        var t = document.getElementById("u-" + j.dataset.jump); if (!t) return;
+        t.scrollIntoView({ block: "start" }); t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash");
+        return;
+      }
+      var ch = e.target.closest(".uchip");
+      if (ch) { e.preventDefault(); history.replaceState(null, "", ch.getAttribute("href")); uJump(ch.dataset.sec, true); setChip(ch.dataset.sec); return; }
+      var opt = e.target.closest(".uprob-check .qopt");
+      if (opt) {
+        var art = opt.closest(".uprob"), p = all[art.dataset.pid]; if (!p || answered[p.id]) return;
+        answered[p.id] = true; nAns++;
+        var k = +opt.dataset.k;
+        [].forEach.call(art.querySelectorAll(".qopt"), function (b) { var bk = +b.dataset.k; b.disabled = true; b.classList.add("disabled"); if (bk === p.a) b.classList.add("correct"); if (bk === k && k !== p.a) b.classList.add("wrong"); });
+        var ex = art.querySelector(".qexp");
+        ex.innerHTML = (k === p.a ? ico("check") + " 答對了。" : ico("x") + " 正解是 " + String.fromCharCode(65 + p.a) + "。") + " " + inl(p.explain || "");
+        typeset(ex); ex.focus({ preventScroll: true });   // 選項 disabled 後焦點不會消失
+        document.getElementById("uscore").textContent = "已作答 " + nAns + " / " + nCon;
+        return;
+      }
+      var b = e.target.closest("[data-uact]"); if (!b) return;
+      var a2 = b.closest(".uprob"), p2 = a2 && all[a2.dataset.pid], act = b.dataset.uact;
+      if (act === "hint" && p2) {
+        var ol = a2.querySelector(".prob-hints"), n = ol.children.length, hs = p2.hints || [];
+        if (n < hs.length) { var li = document.createElement("li"); li.innerHTML = ico("bulb") + ' <b class="cl">提示 ' + (n + 1) + "</b> " + inl(hs[n]); ol.appendChild(li); typeset(li); n++; }
+        b.querySelector(".hcnt").textContent = n + "/" + hs.length;
+        if (n >= hs.length) { b.classList.add("on"); b.disabled = true; }
+      } else if (act === "tried" && p2) {
+        tried[p2.id] = 1; uSet(c, step, "tried", tried); uOpenGate(a2, p2, true, true);
+      } else if (act === "muddy-ai" || act === "muddy-copy") {
+        var tx = document.getElementById("umuddy-t").value.trim(), stt = document.getElementById("umuddy-st");
+        if (!tx) { stt.textContent = "先在上面寫下你不懂的地方。"; return; }
+        stt.textContent = "";
+        if (act === "muddy-copy") return copyText(tx, b);
+        var pr = "我是南臺科大學生，正在學「" + c.title + "」的「" + (u.title || "") + "」。請用繁體中文，用白話先講直覺、再講專業定義和公式，幫我弄懂下面這一點。先問我一個問題確認我卡在哪裡。\n\n【我最不懂的一點】" + tx;
+        copyText(pr); window.open("https://claude.ai/new?q=" + encodeURIComponent(pr), "_blank", "noopener");
+      }
+    });
+    root.addEventListener("change", function (e) {
+      var o = e.target.closest("input[data-obj]"); if (!o) return;
+      var got = uGet(c, step, "obj") || {}; if (o.checked) got[o.dataset.obj] = 1; else delete got[o.dataset.obj]; uSet(c, step, "obj", got);
+    });
+    var mt = document.getElementById("umuddy-t");
+    if (mt) { mt.value = lsGet(uKey(c, step, "muddy")) || ""; mt.addEventListener("input", function () { lsSet(uKey(c, step, "muddy"), mt.value); }); }
+    // 英文原文:按開關才下載;記住開關
+    uEnBind(root, [info.en], function (id) { return ((window.SITE_UNIT_EN || {})[c.id + "/" + step] || {})[id]; });
+    var crow = root.querySelector(".uchips-in"); if (crow) crow.addEventListener("scroll", uChipsMore, { passive: true });
+    setChip("goals"); uScroll();
+  }
+  // 膠囊:捲到哪一段就標哪一顆,並把那顆捲進膠囊列;網址跟著換成 /u/<步>/<段>(replaceState,不觸發重畫)
+  function setChip(sec) {
+    var nav = document.getElementById("uchips"); if (!nav) return;
+    var row = nav.querySelector(".uchips-in"), cur = null;
+    [].forEach.call(nav.querySelectorAll(".uchip"), function (a) { var on = a.dataset.sec === sec; a.classList.toggle("on", on); if (on) { a.setAttribute("aria-current", "true"); cur = a; } else a.removeAttribute("aria-current"); });
+    if (cur && (cur.offsetLeft < row.scrollLeft + (row.scrollLeft > 4 ? TAB_FADE : 0) || cur.offsetLeft + cur.offsetWidth > row.scrollLeft + row.clientWidth - (row.scrollWidth > row.clientWidth ? TAB_FADE : 0))) row.scrollLeft = cur.offsetLeft - (row.scrollWidth > row.clientWidth ? TAB_FADE : 16);   // 左邊留給「‹」漸層
+    uChipsMore();
+  }
+  // 膠囊列右邊還有膠囊時顯示漸層＋›(同分頁列)
+  function uChipsMore() { var nav = document.getElementById("uchips"), r = nav && nav.querySelector(".uchips-in"); if (r) { nav.classList.toggle("more", r.scrollLeft + r.clientWidth < r.scrollWidth - 4); nav.classList.toggle("less", r.scrollLeft > 4); } }
+  window.addEventListener("resize", uChipsMore);
+  var uScrollT = 0;
+  function uScroll() {
+    // 燈箱開著(轉向、LINE 回彈、resize 也會觸發捲動):不動網址,不然 replaceState 會把燈箱那一筆 {lb} 洗掉,關燈箱時退不回去、留下一筆「返回沒反應」
+    if (document.documentElement.classList.contains("lb-lock")) return;
+    var nav = document.getElementById("uchips"); if (!nav) return;
+    var y = nav.getBoundingClientRect().bottom + 12, sec = "goals";
+    USEC.forEach(function (s) { var el = document.getElementById("u-" + s[0]); if (el && el.getBoundingClientRect().top <= y) sec = s[0]; });
+    if ((window.innerHeight + window.scrollY) >= document.documentElement.scrollHeight - 4) sec = "sources";   // 捲到底:最後一段太短也算到了
+    var a = nav.querySelector(".uchip.on");
+    if (!a || a.dataset.sec !== sec) setChip(sec);
+    // 網址跟著換成所在段;但網址最後一段是區塊 id(直跳 /u/2/lec-2.5-b、分享出去的連結)而那一塊還在畫面上時不改,
+    // 不然 uJump 的 scrollIntoView 一觸發這裡,網址馬上變成 /lecture,複製、重新整理就回不到那一塊
+    var m = location.hash.match(/^(#\/c\/[^/]+\/u\/\d+)(?:\/([\w.-]+))?/);
+    if (m) {
+      var want = m[1] + (sec === "goals" ? "" : "/" + sec), cur = m[2] || "";
+      if (location.hash !== want) {
+        var ce = uHold && uHold.id === cur && document.getElementById("u-" + cur);
+        if (ce && ce.offsetParent === null) ce = null;   // 那一塊在收合的 details 裡或 display:none:永遠不會「出現在畫面上」,直接放行,網址不卡住
+        var q = ce && ce.getBoundingClientRect(), vis = q && q.bottom > y && q.top < innerHeight;
+        if (vis) uHold.seen = true;
+        if (ce && (vis || !uHold.seen)) return;   // 還沒跳到(載入中)或還在畫面上:留著
+        uHold = null; history.replaceState(history.state, "", want);   // 保留原本的 state
+      }
+    }
+  }
+  window.addEventListener("scroll", function () { if (uScrollT) return; uScrollT = requestAnimationFrame(function () { uScrollT = 0; uScroll(); }); }, { passive: true });
+
+  // 單元頁和練習卷共用:「我已經自己寫過」展開解答(focus:焦點移到解答第一個標題)
+  function uOpenGate(art, p, ts, focus) {
+    var g = art.querySelector(".ugated"), b = art.querySelector('[data-uact="tried"]'); if (!g) return;
+    if (!g.innerHTML) g.innerHTML = ugatedHtml(p);
+    g.classList.remove("hidden"); b.setAttribute("aria-expanded", "true"); b.textContent = "已經看過解答"; b.disabled = true;
+    if (ts) typeset(g);
+    if (focus) { var hh = g.querySelector("h4"); if (hh) { hh.tabIndex = -1; hh.focus({ preventScroll: true }); } }
+  }
+  // 單元頁和練習卷共用:英文原文開關(按下才下載、記住開關);files = 要下載的原文檔 [{file, v}],look(id) 回這一題的原文
+  function uEnBind(root, files, look) {
+    var eb = root.querySelector(".uen-btn"); if (!eb) return;
+    function show(on) {
+      [].forEach.call(root.querySelectorAll("[data-en]"), function (el) {
+        var v = look(el.dataset.en);
+        if (on && v && !el.innerHTML) {
+          el.innerHTML = '<div class="uen-l">英文原文（MIT OpenCourseWare）</div>' + (typeof v === "string" ? md(v) :
+            md(v.q) + (v.options ? "<ol type=\"A\">" + v.options.map(function (o) { return "<li>" + inl(o) + "</li>"; }).join("") + "</ol>" : "") + (v.explain ? '<details class="uen-x"><summary>' + sumChev() + "原文解說</summary>" + md(v.explain) + "</details>" : ""));
+          el.setAttribute("lang", "en"); typeset(el);
+        }
+        el.classList.toggle("hidden", !on || !v);
+      });
+      eb.setAttribute("aria-pressed", on ? "true" : "false"); eb.textContent = on ? "隱藏英文原文" : "顯示英文原文";
+    }
+    eb.addEventListener("click", function () {
+      var on = eb.getAttribute("aria-pressed") !== "true"; lsSet("stust_unit_en", on ? "1" : "0");
+      if (!on) return show(false);
+      eb.disabled = true; eb.textContent = "英文原文下載中…";
+      Promise.all(files.filter(Boolean).map(loadData)).then(function () { eb.disabled = false; show(true); }, function () { eb.disabled = false; eb.textContent = "英文原文載入失敗，再按一次重試"; });
+    });
+    if (lsGet("stust_unit_en") === "1") eb.click();
+  }
+
+  /* ---- 練習卷 #/c/<課>/review/<n>(規格 §10):自學模式,每題各自「我已經自己寫過」,沒有全卷鎖、沒有日期 ---- */
+  var RINTRO = "計時作答，中途不看筆記以外的資料。先寫符號式再代數字。全部寫完，再一題一題按『我已經自己寫過』對參考答案和評分標準，自己打分數。數值差 1% 以內或只差最後一位都算對。扣分從該列滿分扣，最低 0 分。分數只是給自己看的，網站不記錄也不收集。";   // §10.2 卷首固定說明
+  function renderReview(c, n) {
+    var info = unitsInfo(c), cid = encodeURIComponent(c.id);
+    if (!info) { history.replaceState(null, "", "#/c/" + cid + "/steps"); return renderCourse(c.id, "steps", 0, null, null); }
+    var key = location.hash.split("/").slice(0, 5).join("/"), t0 = "練習卷 " + n;
+    setTitle([t0, c.title]);
+    main.innerHTML = '<header class="chead">' + unitCrumb(c, esc(t0)) + "<h1>" + esc(t0) + '</h1></header><div id="ubody"><p class="boot" role="status">練習卷下載中…</p></div>';
+    var box = document.getElementById("ubody");
+    function go() {
+      box.innerHTML = '<p class="boot" role="status">練習卷下載中…</p>';
+      var U, rst;   // 先載 units.js(小檔),有這份卷子才載卷子自己的檔
+      loadData(info).then(function () {
+        U = window.SITE_UNITS && window.SITE_UNITS[c.id];
+        rst = U && U.reviews && U.reviews[String(n)];
+        return rst ? loadData(rst) : null;
+      }).then(function () {
+        if (location.hash.split("/").slice(0, 5).join("/") !== key) return;   // 下載期間換頁了
+        var r = rst && window.SITE_REVIEW && window.SITE_REVIEW[c.id + "/" + n];
+        if (!U || (rst && !r)) return uLoadFail(box, "找不到練習卷資料", go);
+        if (!r) {   // 行事曆有這一份但卷子還沒寫(ready: false),或卷號不存在
+          var cr = ((U.calendar || {}).reviews || [])[n - 1], tt = (cr && cr.title) || t0;
+          setTitle([tt, c.title]);
+          main.innerHTML = '<header class="chead">' + unitCrumb(c, esc(tt)) + "<h1>" + esc(tt) + '</h1></header><p class="note">' + ico("info") + " " +
+            (cr ? "這份練習卷尚未完成。先照行事曆學各單元，卷子完成後行事曆上會變成可以點的連結。" : "沒有這份練習卷。") +
+            '</p><p><a class="btn" href="#/c/' + cid + '/cal">回行事曆</a></p>';
+          return;
+        }
+        main.innerHTML = reviewHtml(c, r, n, U);
+        bindReview(c, r, n, U, rst);
+        typeset(main);
+      }, function () { uLoadFail(box, "練習卷載入失敗", go); });
+    }
+    go();
+  }
+  function reviewHtml(c, r, n, U) {
+    var cid = encodeURIComponent(c.id), byStep = {}, byUnit = {}, items = r.items || [], t = r.title || "練習卷 " + n;
+    ((U.calendar || {}).units || []).forEach(function (x) { byStep[x.step] = x; byUnit[x.unit] = x; });
+    var after = byUnit[r.after];
+    setTitle([t, c.title]);
+    var h = '<header class="chead unit-head">' + unitCrumb(c, esc(t)) +
+      '<p class="unit-kicker">練習卷 · 自學模式（試作）</p><h1>' + esc(t) + "</h1>" +
+      '<p class="sub">' + (after ? "學完第 " + esc(after.step) + " 單元之後寫，" : "") + "一次寫完。共 " + items.length + " 題。</p></header>";
+    h += '<dl class="rev-meta"><div><dt>作答時間</dt><dd>' + esc(r.time) + ' 分鐘</dd></div><div><dt>滿分</dt><dd>' + esc(r.points) + " 分</dd></div>" +
+      '<div class="rev-wide"><dt>可以帶</dt><dd>' + esc(r.allowed || "") + '</dd></div><div class="rev-wide"><dt>涵蓋單元</dt><dd><ul class="rev-units">' + (r.steps || []).map(function (s) {
+        var x = byStep[s] || {};
+        return '<li><a href="' + stepHref(c, s, x.draft) + '">第 ' + esc(s) + " 單元" + (x.title ? "　" + esc(x.title) : "") + "</a></li>";
+      }).join("") + "</ul></dd></div></dl>";
+    h += '<p class="uintro">' + ico("info") + " " + RINTRO + "</p>";
+    if (items.some(function (p) { return p.en; })) h += '<div class="utools"><button type="button" class="pbtn uen-btn" aria-pressed="false">顯示英文原文</button><span class="utools-n">只有翻譯自 MIT 的題目有英文原文</span></div>';
+    h += '<section class="usec rev-items" aria-labelledby="rh-items"><h2 id="rh-items">題目</h2>' + items.map(function (p, i) { return uprobHtml(c, p, "quiz", i + 1); }).join("") + "</section>";
+    h += '<p class="ulic">' + ULIC + "</p>" +
+      '<p><a class="btn" href="#/c/' + cid + '/cal">回行事曆</a></p>';
+    return '<div class="unit review">' + h + "</div>";
+  }
+  // 練習卷題目的出處:考到哪些單元;選用題連回原單元的小考,變化題「變化自 <id>」連回那個單元的小考或作業
+  function revFrom(c, p) {
+    var a = [];
+    if ((p.units || []).length) a.push("考到：" + p.units.map(function (s) { return '<a href="' + stepHref(c, s) + '">第 ' + esc(s) + " 單元</a>"; }).join("、"));
+    if (p.picked && typeof p.fromUnit === "number") a.push('原題，選自<a href="' + stepHref(c, p.fromUnit, false, "quiz") + '">第 ' + p.fromUnit + " 單元的小考</a>");
+    else if (p.fromUnit && p.fromUnit.id) a.push('變化自 <a href="' + stepHref(c, p.fromUnit.step, false, /-H\d+$/.test(p.fromUnit.id) ? "hw" : "quiz") + '">' + esc(p.fromUnit.id) + "</a>");
+    return a.length ? '<p class="ufrom">' + a.join('<span class="ufrom-sep"> · </span>') + "</p>" : "";
+  }
+  function bindReview(c, r, n, U, rst) {
+    var root = main.querySelector(".review"); if (!root) return;
+    var all = {}, k = "r" + n, tried = uGet(c, k, "tried") || {};
+    (r.items || []).forEach(function (p) { all[p.id] = p; });
+    Object.keys(tried).forEach(function (id) { var a = root.querySelector('.uprob[data-pid="' + id + '"]'); if (a && all[id]) uOpenGate(a, all[id], false); });
+    root.addEventListener("click", function (e) {
+      var b = e.target.closest('[data-uact="tried"]'); if (!b) return;
+      var a = b.closest(".uprob"), p = a && all[a.dataset.pid]; if (!p) return;
+      tried[p.id] = 1; uSet(c, k, "tried", tried); uOpenGate(a, p, true, true);
+    });
+    // 英文原文:新題在卷子自己的 .en 檔;選用題在原單元的 .en 檔
+    var files = [rst.en];
+    (r.items || []).forEach(function (p) { var us = p.picked && p.en && (U.units || {})[String(p.fromUnit)]; if (us && us.en && files.indexOf(us.en) < 0) files.push(us.en); });
+    uEnBind(root, files, function (id) {
+      var p = all[id], m = (window.SITE_REVIEW_EN || {})[c.id + "/" + n] || {};
+      return m[id] || (p && p.picked ? ((window.SITE_UNIT_EN || {})[c.id + "/" + p.fromUnit] || {})[id] : undefined);
+    });
+  }
+
+  /* ---- 行事曆分頁:自學順序(正式,只有順序和時數)/ 班級示範(假日期 2099,只有本機 build 有) ---- */
+  function tabCal() { return '<div id="ucal"><p class="boot" role="status">行事曆下載中…</p></div>'; }
+  function bindCal(c, demo) {
+    var info = unitsInfo(c), box = document.getElementById("ucal"); if (!info || !box) return;
+    var canDemo = !!info.demo;
+    if (demo && !canDemo) demo = false;
+    function go() {
+      box.innerHTML = '<p class="boot" role="status">行事曆下載中…</p>';
+      var p = demo ? Promise.all([loadData(info), loadData(info.demo)]) : loadData(info);
+      p.then(function () {
+        if (!document.getElementById("ucal")) return;
+        var U = window.SITE_UNITS && window.SITE_UNITS[c.id], cal = demo ? (window.SITE_UNITS_DEMO || {})[c.id] : U && U.calendar;
+        if (!cal) return uLoadFail(box, "找不到行事曆資料", go);
+        box.innerHTML = calHtml(c, cal, demo, canDemo, U);
+        box.querySelector(".ucal-mode") && box.querySelector(".ucal-mode").addEventListener("click", function (e) {
+          var b = e.target.closest("button[data-mode]"); if (!b || b.getAttribute("aria-pressed") === "true") return;
+          demo = b.dataset.mode === "demo";
+          history.replaceState(null, "", "#/c/" + encodeURIComponent(c.id) + "/cal" + (demo ? "/demo" : ""));
+          go();
+        });
+      }, function () { uLoadFail(box, "行事曆載入失敗", go); });
+    }
+    go();
+  }
+  function calHtml(c, cal, demo, canDemo, U) {
+    var byU = {}; (cal.units || []).forEach(function (x) { byU[x.unit] = x; });
+    var h = canDemo ? '<div class="ucal-mode" role="group" aria-label="行事曆模式"><button type="button" class="pbtn" data-mode="self" aria-pressed="' + !demo + '">自學順序</button><button type="button" class="pbtn" data-mode="demo" aria-pressed="' + demo + '">班級示範</button></div>' : "";
+    function title(x) { return x ? '<a href="' + stepHref(c, x.step, x.draft) + '">' + esc(x.title || x.unit) + "</a>" : ""; }
+    function status(x) {   // 輕量單元(template "light")另外標;template 在 units.js 小檔裡
+      if (!(x && !x.draft && hasUnit(c, x.step))) return '<span class="ucal-st">尚未改寫，先看學習路徑</span>';
+      var us = U && U.units && U.units[String(x.step)];
+      return '<span class="ucal-st ok">' + (us && us.template === "light" ? "輕量單元" : "MIT 式單元") + "</span>";
+    }
+    // 練習卷:有卷子(ready)才連到卷子頁;示範模式的週次只有卷名,用卷名對回自學行事曆的那一份
+    var revs = ((U && U.calendar) || cal).reviews || [];
+    function revTitle(r) { return r && r.ready && r.review ? '<a href="' + reviewHref(c, r.review) + '"><b>' + esc(r.title) + "</b></a>" : "<b>" + esc(r ? r.title : "") + "</b>"; }
+    function revStatus(r) { return r && r.ready && r.review ? '<span class="ucal-st ok">練習卷</span>' : '<span class="ucal-st">練習卷尚未完成</span>'; }
+    if (!demo) {
+      var tot = 0; (cal.units || []).forEach(function (x) { tot += +x.hours || 0; });
+      h += '<p class="note">' + ico("info") + " 自學模式：照順序學，時數是建議值，沒有日期。「尚未改寫」的單元還沒做成 MIT 式單元頁，先用學習路徑。</p>";
+      h += '<ol class="ucal"><li class="ucal-hd" aria-hidden="true"><span>順序</span><span>單元</span><span>建議時數</span><span>狀態</span></li>';
+      (cal.units || []).forEach(function (x) {
+        h += '<li class="ucal-row' + (x.draft ? " draft" : "") + '"><span class="ucal-n">' + esc(x.order) + '</span><span class="ucal-t">' + title(x) + '</span><span class="ucal-h">' + hrs(x.hours) + "</span>" + status(x) + "</li>";
+        (cal.reviews || []).forEach(function (r) { if (r.after === x.unit) h += '<li class="ucal-row rev"><span class="ucal-n"></span><span class="ucal-t">' + revTitle(r) + "</span><span class=\"ucal-h\">複習第 " + esc((r.units || []).map(function (k) { return +k.replace(/\D/g, ""); }).join("、")) + " 單元</span>" + revStatus(r) + "</li>"; });
+      });
+      h += '</ol><p class="progtxt">合計約 ' + tot + " 小時。</p>";
+    } else {
+      h += '<p class="note warn ucal-demo" role="note">' + ico("alert") + " 示範用日期，不是真的進度。這是「如果照班級上課」的排法範例，日期都在 2099 年。</p>";
+      h += '<ol class="ucal demo"><li class="ucal-hd" aria-hidden="true"><span>週</span><span>內容</span><span>作業繳交</span><span>解答公開</span></li>';
+      (cal.weeks || []).forEach(function (w) {
+        var x = byU[w.unit];
+        h += '<li class="ucal-row' + (w.review ? " rev" : x && x.draft ? " draft" : "") + '"><span class="ucal-n">第 ' + esc(w.week) + ' 週</span><span class="ucal-t">' + (w.review ? revTitle(revs.filter(function (r) { return r.title === w.review; })[0] || { title: w.review }) : title(x)) + "</span>" +
+          '<span class="ucal-h"><span class="ucal-k">繳交 </span>' + esc(w.due || "") + '</span><span class="ucal-h"><span class="ucal-k">解答公開 </span>' + esc(w.release || "") + "</span></li>";
+      });
+      h += "</ol>";
+    }
+    return h;
   }
 
   /* ---- materials ---- */
@@ -1403,7 +2269,7 @@
   function paiPlace(d) {
     var m = d.querySelector(".pai-menu"); if (!m) return;
     m.classList.remove("up");
-    var tb = document.getElementById("tutor-btn"), t = tb && tb.getClientRects().length ? tb.getBoundingClientRect() : null, lim = innerHeight - 8;
+    var tb = document.getElementById("tutor-btn"), t = tb && tb.getClientRects().length && getComputedStyle(tb).position === "fixed" ? tb.getBoundingClientRect() : null, lim = innerHeight - 8;   // 手機助教鈕在頂列(不是 fixed),不用避開
     if (t) lim = Math.min(lim, t.top - 8);
     var s = d.querySelector("summary").getBoundingClientRect(), sl = t && s.right > t.left && s.left < t.right ? lim : innerHeight - 8;
     if (s.bottom > sl) window.scrollBy(0, s.bottom - sl);   // 按鈕本身被圓鈕蓋住或在畫面外:先捲上來
@@ -1423,7 +2289,9 @@
 
   /* ---------- 字體大小(記在瀏覽器) ---------- */
   var ZKEY = "stust_zoom";
-  function setZoom(z) { z = Math.max(0.85, Math.min(1.5, Math.round(z * 100) / 100)); document.documentElement.style.setProperty("--zoom", z); try { localStorage.setItem(ZKEY, z); } catch (e) {} }
+  function setZoom(z) { z = Math.max(0.85, Math.min(1.5, Math.round(z * 100) / 100)); document.documentElement.style.setProperty("--zoom", z); try { localStorage.setItem(ZKEY, z); } catch (e) {} tutorFit();
+    requestAnimationFrame(function () { xsScan(main); mxOv(main); });   // 放大後才超寬的算式要加軌道、縮小後不超寬的拿掉
+  }
   var z0 = 1; try { z0 = parseFloat(localStorage.getItem(ZKEY)) || 1; } catch (e) {}
   setZoom(z0);
   [["fs-dn", -0.1], ["fs-up", 0.1], ["fs-rs", 0]].forEach(function (b) {
@@ -1464,9 +2332,36 @@
                ["出 5 題練習", "請依這一章出 5 題練習（2 題觀念、2 題計算、1 題應用），由淺到深，每題標出對應的公式。先只出題目，解答統一放在最後的「解答」段落，讓我先自己作答。"]];
   var T = { open: false, c: null, si: 0, msgs: [], busy: false, sdk: null, owner: false };
   var tutorBtn = document.createElement("button"), tutorBox = document.createElement("aside");
-  tutorBtn.id = "tutor-btn"; tutorBtn.className = "hidden"; tutorBtn.innerHTML = ico("cap") + '<span class="tb-t">AI 助教</span>'; tutorBtn.setAttribute("aria-label", "AI 助教");
-  tutorBox.id = "tutor"; tutorBox.className = "hidden"; tutorBox.setAttribute("aria-label", "AI 助教");
+  tutorBtn.id = "tutor-btn"; tutorBtn.className = "hidden"; tutorBtn.innerHTML = ico("cap") + '<span class="tb-t">AI 助教</span><span class="tb-s" aria-hidden="true">助教</span>'; tutorBtn.setAttribute("aria-label", "AI 助教"); tutorBtn.title = "AI 助教";   // tb-s:手機頂列看得見的短字
+  tutorBox.id = "tutor"; tutorBox.className = "hidden"; tutorBox.setAttribute("aria-label", "AI 助教"); tutorBox.setAttribute("role", "dialog"); tutorBox.tabIndex = -1;
+  tutorBtn.setAttribute("aria-controls", "tutor"); tutorBtn.setAttribute("aria-expanded", "false");
   document.body.appendChild(tutorBtn); document.body.appendChild(tutorBox);
+  // 手機(≤820):助教鈕放進頂列(搜尋鈕前面),不再浮在內容上(LINE 內建瀏覽器底部還有工具列);桌機:回到 body 右下角
+  var TB_MQ = matchMedia("(max-width:820px)");
+  function tutorPlace() {
+    var bar = document.querySelector(".side-top"), sb = document.getElementById("search-btn");
+    if (TB_MQ.matches && bar && sb) { if (tutorBtn.parentNode !== bar) bar.insertBefore(tutorBtn, sb); }
+    else if (tutorBtn.parentNode !== document.body) document.body.insertBefore(tutorBtn, tutorBox);
+    tutorFit();
+  }
+  // 桌機:內文右緣(含字體縮放)離視窗右緣不到 140px,長鈕會壓字 → html.tb-round:48px 圓鈕 + #main 右側留 76px
+  function tutorFit() {
+    if (!tutorBtn) return;
+    var html = document.documentElement, mn = document.getElementById("main");
+    if (TB_MQ.matches || !mn) { html.classList.remove("tb-round"); return; }
+    // #main 是 border-box,外框右緣不受 tb-round 加的右側留白影響;內文右緣 = 外框右緣 - 原本的內距(左右一樣,左邊不會被改)
+    var z = parseFloat(getComputedStyle(html).getPropertyValue("--zoom")) || 1;
+    var right = mn.getBoundingClientRect().right - parseFloat(getComputedStyle(mn).paddingLeft) * z;
+    html.classList.toggle("tb-round", right > html.clientWidth - 140);
+  }
+  var tbFitT = 0;
+  function tutorFitSoon() { if (!tbFitT) tbFitT = requestAnimationFrame(function () { tbFitT = 0; tutorFit(); }); }   // 一個畫格最多量一次
+  if (TB_MQ.addEventListener) TB_MQ.addEventListener("change", tutorPlace); else if (TB_MQ.addListener) TB_MQ.addListener(tutorPlace);
+  window.addEventListener("resize", tutorFitSoon);
+  // #main 外框寬度變了(捲軸出現或消失、A+/A-、側欄)也重算。量 border-box:tb-round 只加右側內距,content-box 會變、border-box 不變,
+  // 所以切換圓鈕不會再觸發一次觀察(預設的 content-box 會)
+  if (window.ResizeObserver) new ResizeObserver(tutorFitSoon).observe(document.getElementById("main"), { box: "border-box" });
+  tutorPlace();
 
   function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
   function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
@@ -1478,17 +2373,26 @@
 
   function tutorSync() {   // route() 每次換頁呼叫:跟著目前的課程/章節走,換章就清空對話
     var m = location.hash.match(/^#\/c\/([^/]+)(?:\/(\w+))?(?:\/([^/]+))?/), c = m && byId(decodeURIComponent(m[1]));
-    tutorBtn.classList.toggle("hidden", !c);
+    tutorBtn.classList.toggle("hidden", !c); document.documentElement.classList.toggle("tb-on", !!c); tutorFitSoon();   // 換頁後捲軸可能出現或消失,內文寬度跟著變
     if (!c) { tutorShow(false); return; }
     var a3 = m[3] ? decodeURIComponent(m[3]) : "", num = /^\d+$/.test(a3);
     var hit = m[2] === "probs" && a3 && !num ? findProblem(c, a3) : null;  // 題目 id 深連結:用該題的章
-    var si = hit ? hit.si : (m[2] === "steps" || m[2] === "probs") && num ? Math.min(+a3, c.steps.length - 1) : (T.c === c ? T.si : 0);
+    var si = hit ? hit.si : (m[2] === "steps" || m[2] === "probs") && num ? Math.min(+a3, c.steps.length - 1) : m[2] === "u" && num ? unitStep(c, +a3) : (T.c === c ? T.si : 0);
     var own = tutorOwner();   // 登入/登出作者模式也要換面板
     if (T.c !== c || T.si !== si || T.owner !== own) { T.c = c; T.si = si; T.owner = own; T.msgs = []; if (T.open) tutorRender(); }
   }
+  // MIT 式單元頁 /u/N:用 step === N 的章(單元 N 對應第 N 章);找不到就第 1 章
+  function unitStep(c, n) { for (var i = 0; i < c.steps.length; i++) if (+c.steps[i].step === n) return i; return 0; }
+  function shortTitle(t) { t = t.split(/[：；（(]/)[0].trim(); return t.length > 14 ? t.slice(0, 13) + "…" : t; }
   function tutorShow(open) {
-    T.open = open; tutorBox.classList.toggle("hidden", !open); tutorBtn.classList.toggle("on", open); if (open) tutorBtn.classList.remove("away");
-    if (open) { tutorRender(); if (!matchMedia("(pointer:coarse)").matches) tutorEl(".tt-in").focus(); }  // 觸控裝置不自動叫出鍵盤蓋住面板
+    var had = tutorBox.contains(document.activeElement);   // 先記:面板藏起來後焦點已經不在裡面了
+    T.open = open; tutorBox.classList.toggle("hidden", !open); tutorBtn.classList.toggle("on", open); tutorBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      tutorRender();
+      // 焦點移進面板,讀螢幕才會念出「AI 助教 對話框」:桌機直接到輸入框;觸控裝置不叫出鍵盤蓋住面板,焦點放在面板本身
+      var inp = tutorEl(".tt-in");
+      if (inp && !matchMedia("(pointer:coarse)").matches) inp.focus(); else tutorBox.focus({ preventScroll: true });
+    } else if (had) tutorBtn.focus();   // 關閉(Esc、✕)時焦點回到助教鈕,不掉到頁首
   }
 
   function tutorRules(c) {
@@ -1596,8 +2500,10 @@
     var modelSel = '<label class="tt-ch">模型 <select class="tt-model">' + MODELS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === model ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></label>";
     tutorBox.innerHTML =
       '<div class="tt-head"><b>AI 助教</b><span class="tt-course">' + esc(c.title) + '</span><button class="tt-x" title="關閉 (Esc)" aria-label="關閉">' + ico("x") + '</button></div>' +
-      '<label class="tt-ch">章節 <select class="tt-sel">' + c.steps.map(function (s, i) {
-        return '<option value="' + i + '"' + (i === T.si ? " selected" : "") + ">第 " + (s.step || i + 1) + " 章 " + esc(s.title || "") + "</option>";
+      '<label class="tt-ch">章節 <select class="tt-sel" title="' + attr("第 " + ((c.steps[T.si] || {}).step || T.si + 1) + " 章 " + ((c.steps[T.si] || {}).title || "")) + '">' + c.steps.map(function (s, i) {
+        // 手機面板的下拉只有約 280px:選項用「第 N 章 短名」,全名放 title(面板裡的開場白也有全名)
+        var full = "第 " + (s.step || i + 1) + " 章 " + (s.title || "");
+        return '<option value="' + i + '"' + (i === T.si ? " selected" : "") + ' title="' + attr(full) + '">第 ' + (s.step || i + 1) + " 章 " + esc(shortTitle(s.title || "")) + "</option>";
       }).join("") + "</select></label>" +
       '<div class="tt-quick">' + QUICK.map(function (x, i) { return '<button class="pbtn" data-q="' + i + '">' + x[0] + "</button>"; }).join("") + "</div>" +
       '<div class="tt-log"></div>' +
@@ -1618,16 +2524,6 @@
   }
 
   tutorBtn.addEventListener("click", function () { tutorShow(!T.open); });
-  (function tutorAvoid() {
-    var lastY = scrollY, mq = matchMedia("(max-width:820px)");
-    addEventListener("scroll", function () {
-      var y = scrollY, dy = y - lastY, end = y + innerHeight >= document.documentElement.scrollHeight - 4;
-      if (Math.abs(dy) < 6 && !end) return;
-      lastY = y;
-      // 一次跳超過約一個畫面(深層連結、回到頂端)是程式捲動,不是手指往下滑:不收
-      tutorBtn.classList.toggle("away", mq.matches && !T.open && dy > 0 && dy < innerHeight * .9 && y > 80 && !end);
-    }, { passive: true });
-  })();
   tutorBox.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
     if (b.classList.contains("tt-x")) tutorShow(false);
@@ -1641,7 +2537,7 @@
     } else if (b.classList.contains("tt-clear")) { ssDel(TK); lsDel(TK); tutorRender(); tutorNote("金鑰已清除。"); }
   });
   tutorBox.addEventListener("change", function (e) {
-    if (e.target.classList.contains("tt-sel")) { T.si = +e.target.value; T.msgs = []; tutorLog(); }
+    if (e.target.classList.contains("tt-sel")) { T.si = +e.target.value; T.msgs = []; tutorLog(); var o = e.target.options[e.target.selectedIndex]; if (o) e.target.title = o.title; }
     else if (e.target.classList.contains("tt-model")) lsSet(TM, e.target.value);
   });
   tutorBox.addEventListener("keydown", function (e) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.classList.contains("tt-in")) { e.preventDefault(); tutorAsk(); } });
@@ -1650,7 +2546,25 @@
   // 手機分頁列右邊還有分頁時,顯示漸層＋›
   var TAB_FADE = 52;   // 和 style.css .tabwrap.more::after / .less::before 的 width 一致
   function tabMore() { var b = main.querySelector(".tabbar"); if (b) { b.parentNode.classList.toggle("more", b.scrollLeft + b.clientWidth < b.scrollWidth - 4); b.parentNode.classList.toggle("less", b.scrollLeft > 4); } }   // 兩端還有分頁:右 ›、左 ‹
-  window.addEventListener("resize", tabMore);
+  // 分頁列捲到最右時,左邊「‹」漸層(TAB_FADE)會蓋住半個字:比畫面寬時在最右邊補空白,
+  // 讓捲到底的位置剛好是某個分頁的左緣停在漸層外(分頁從 52px 開始,不切字)
+  function tabEndPad() {
+    var b = main.querySelector(".tabbar"); if (!b) return;
+    // 不先清掉再量(捲到最右時會跳一下):把現在的留白扣掉就是內容右緣;算出來的值不同才寫回
+    var cur = parseFloat(b.style.paddingRight) || 0, E = b.scrollWidth - cur, W = b.clientWidth, pad = 0;
+    var tabs = [].slice.call(b.querySelectorAll(".tab"));
+    if (tabs.length && E > W + 1) {
+      var x0 = b.getBoundingClientRect().left - b.scrollLeft;
+      for (var i = 0; i < tabs.length; i++) {
+        var S = tabs[i].getBoundingClientRect().left - x0 - TAB_FADE;
+        if (S >= E - W) { pad = Math.ceil(S + W - E); break; }
+      }
+      pad = Math.min(pad, TAB_FADE);   // 留白太寬看起來像少了分頁:最多一個漸層寬(超過就讓實色漸層蓋住半個分頁)
+    }
+    if (pad !== cur) b.style.paddingRight = pad ? pad + "px" : "";
+  }
+  var tabPadT = 0;
+  window.addEventListener("resize", function () { if (!tabPadT) tabPadT = requestAnimationFrame(function () { tabPadT = 0; tabEndPad(); tabMore(); }); });
   window.addEventListener("hashchange", function () { search.value = ""; copyBoxClose(); route(); });  // 換頁就離開搜尋結果、關手動複製卡
   renderNav();
   route();
