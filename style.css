@@ -2,7 +2,8 @@
 :root{
   color-scheme:light;
   --bg:#f1f2fa; --surface:#fff; --surface-2:#eef0fa; --line:#d3d8eb; --line-2:#b9c1dd;
-  --mx-track:var(--line);  /* 算式左右滑的軌道(--surface-2 在白卡片、深色卡片上都幾乎看不出來);深色跟著換 --line */
+  --mx-track:var(--line);
+  --mx-shade:rgba(40,52,110,.2);  /* 算式還能往右滑:右緣陰影(畫在背景,切口落在空白處也看得到);深色見下 */  /* 算式左右滑的軌道(--surface-2 在白卡片、深色卡片上都幾乎看不出來);深色跟著換 --line */
   --text:#1d2433; --text-2:#3b4556; --muted:#4b5262; --faint:#636b7a;
   --accent:#3e63dd; --accent-hover:#3358d4; --on-accent:#fff;
   --chev-l:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233e63dd' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 18-6-6 6-6'/%3E%3C/svg%3E"); --chev-r:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233e63dd' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");   /* 分頁列、單元膠囊列兩端的箭頭:跟筆記膠囊列按鈕同一條 Lucide 路徑、同粗細,色 = --accent */
@@ -23,7 +24,7 @@
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
     color-scheme:dark;
-    --bg:#0a0b14; --surface:#161829; --surface-2:#1d2034; --line:#282c44; --line-2:#383d5c;
+    --bg:#0a0b14; --surface:#161829; --surface-2:#1d2034; --line:#282c44; --line-2:#383d5c; --mx-shade:rgba(150,170,255,.24);
     --row-alt:var(--surface-2);  /* 表格偶數列:深色用 --bg 會像一條黑帶 */
     --text:#e5e7eb; --text-2:#c5cad3; --muted:#9299a6; --faint:#848b99;
     --accent:#8197f7; --accent-hover:#97a9fa; --on-accent:#0e1015;
@@ -41,7 +42,7 @@
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#0a0b14; --surface:#161829; --surface-2:#1d2034; --line:#282c44; --line-2:#383d5c;
+  --bg:#0a0b14; --surface:#161829; --surface-2:#1d2034; --line:#282c44; --line-2:#383d5c; --mx-shade:rgba(150,170,255,.24);
   --row-alt:var(--surface-2);
   --text:#e5e7eb; --text-2:#c5cad3; --muted:#9299a6; --faint:#848b99;
   --accent:#8197f7; --accent-hover:#97a9fa; --on-accent:#0e1015;
@@ -164,7 +165,7 @@ a{color:var(--accent-ink)}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
 .thumb{border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;cursor:zoom-in;background:var(--surface);transition:border-color .15s,transform .15s}
 .thumb:hover{border-color:var(--accent);transform:translateY(-1px)}
-.thumb img{width:100%;display:block;aspect-ratio:4/3;object-fit:cover;background:var(--surface-2)}
+.thumb img{width:100%;height:auto;display:block;aspect-ratio:4/3;object-fit:cover;background:var(--surface-2)}
 .thumb .cap{font-size:11px;color:var(--muted);padding:5px 7px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:30px}
 
 /* formulas (LaTeX) */
@@ -173,7 +174,7 @@ a{color:var(--accent-ink)}
 .formula{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--accent-line)}
 .formula:first-of-type{border-top:none}
 .formula .flabel{font-size:13px;color:var(--muted);min-width:160px}
-.formula .feq{font-size:16px;overflow-x:auto;color:var(--text)}
+.formula .feq{font-size:16px;overflow-x:auto;color:var(--text)}  /* 重點公式:寬的 mjx-container 自己左右滑,右緣陰影與手機底部軌道同題卡(下面 .xs/.mx-ov 選擇器有列 .formula .feq,巡檢 12-17 06:47) */
 
 /* course head + formula cheat-sheet */
 .course-head{margin-bottom:16px}
@@ -199,6 +200,12 @@ details[open]>summary>.sum-chev .ic{transform:none}
 .pdfref .sl-t{color:var(--text-2)}
 .pdfrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}
 .pdfname{flex:1;min-width:160px;font-size:13.5px;color:var(--text-2)}
+.pdf-ext{min-height:44px;display:inline-flex;align-items:center;justify-content:center}   /* LINE 唯一一顆 */
+@media(max-width:600px){
+  .pdfname{flex-basis:100%;min-width:0}
+  .pdfrow .btn{flex:1;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+}
+@media(max-width:820px){.pdfrow .pdfprev,.pdfframe,.pdfprev-t{display:none}}   /* 手機瀏覽器的 PDF iframe 多半空白或只有第一頁:用「開啟」(放在上面 .pdfrow .btn 之後才蓋得過) */
 .pdfframe iframe{width:100%;height:70vh;border:1px solid var(--line);border-radius:var(--r-sm);margin:8px 0;background:#fff}
 a.btn{text-decoration:none;display:inline-block}
 a.btn.ghost:hover{border-color:var(--accent)}
@@ -224,8 +231,13 @@ a.btn.ghost:hover{border-color:var(--accent)}
 .embedwrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;box-shadow:var(--shadow-sm)}
 .embedwrap h3{margin:4px 2px 10px}
 .embedwrap+.embedwrap{margin-top:12px}   /* 手機卡片、桌機內嵌都分開 */
-.embedwrap iframe{width:100%;height:76vh;border:1px solid var(--line);border-radius:var(--r-sm);background:#020617}
+.embedwrap iframe{width:100%;height:76vh;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface)}   /* 淺色模式載入前不閃深藍 */
 .embed-open{font-size:13px;color:var(--accent-ink);text-decoration:none;margin-left:10px}
+/* 桌機 ≥1200px:振動模擬照內容長高(1280 寬三個分頁最高 1104px),76vh(1280×800 只有 543px)要在 iframe 裡再捲一層、下方數值卡被截掉
+   → 固定 1120px,只捲外層(巡檢 12-19 06:47)。晶體 App 是滿版 3D,照舊 76vh。821–1199px 內容 1270–1886px,要等桌機也用 emb-auto(app.js) */
+@media(min-width:1200px){
+  .embedwrap iframe[src*="embeds/vib_sims/"]{height:1120px}
+}
 
 /* notes */
 .noteswrap{display:flex;gap:20px;align-items:flex-start}
@@ -328,12 +340,19 @@ a.btn.ghost:hover{border-color:var(--accent)}
 @media (hover:none){ .ufig-z{opacity:1} }   /* 觸控裝置沒有滑過,放大鈕一直不透明 */
 .ufig-z .ic{width:16px;height:16px}
 /* 錨定的圖(f.anchor):插在引用句那一段 / 那一項正下方。桌機等寬格子並排(每格至少 240px,落單那張不會變寬;auto-fit:兩張的列不在右邊留一格空白);手機一張一行 */
-.markdown-body .ufig-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:8px 0 14px}
-.markdown-body .ufig-row .ufig-b img{height:220px;object-fit:contain}   /* 同一列幾張一樣高(桌機並排對齊);手機下面改回原比例 */
+.markdown-body .ufig-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:8px 0 14px;align-items:start}
+/* 圖照原比例(12-13 巡檢:固定 220px 高 + contain 讓橫式投影片上下大片空白、配線圖縮太小);太高的才限高 */
+.markdown-body .ufig-row .ufig-b img{height:auto;max-height:min(70vh,520px);object-fit:contain}
+@media (min-width:641px){
+  .markdown-body .ufig-row-c2{grid-template-columns:repeat(2,minmax(0,1fr))}   /* 2、4 張:兩欄(4 張 2×2) */
+  .markdown-body .ufig-row-c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  /* 三欄列最後落單的那張(3n+1):自己一列置中,圖框寬照圖的比例(圖高約 400px),不再只佔左邊一格、右半邊空著 */
+  .markdown-body .ufig-row-c3:not(.ufig-row-tall) > .ufig:nth-child(3n+1):last-child{grid-column:1/-1;justify-self:center;width:min(100%,calc(400px * var(--ar,1.333) + 10px))}
+}
 .markdown-body .ufig-row figcaption{font-size:12.5px}
 .markdown-body li>.ufig-row{margin:6px 0 10px}
 .ufigs-tail{margin-top:8px}
-@media (max-width:640px){ .markdown-body .ufig-row{grid-template-columns:1fr} .markdown-body .ufig-row .ufig-b img{height:auto} }
+@media (max-width:640px){ .markdown-body .ufig-row{grid-template-columns:1fr} .markdown-body .ufig-row .ufig-b img{height:auto;max-height:40vh} }
 /* 手機:講義圖最高 40vh(只有大字公式的投影片不會佔半個螢幕),等比縮在白底框裡 */
 @media (max-width:640px){ .ufig-b img{max-height:40vh;object-fit:contain} }
 /* 桌機:一組只有一張圖時(app.js figRowCls 加 .ufig-row-1)不放在第一格、右半邊空著;改單欄置中,圖照原比例(最高 360px) */
@@ -372,11 +391,14 @@ mjx-container[display="true"].mx-ov,.mjx-nb.mx-x.mx-ov{padding-bottom:6px;backgr
   .ufigs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));align-items:start;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
   .ufig-link,.ufig-more,.ufig-foot{grid-column:1/-1}
 }
-/* 深色:講義圖是白底投影片,圖降亮、白框底色跟著降到同亮度(#e6e6e6 ≈ 白 x .9),不刺眼;12-09 從 .82 調到 .9:細字表格(振動標準表)在 .82 對比太低;
+/* 深色:講義圖是白底投影片,圖降亮(框底 12-13 起透明);12-09 從 .82 調到 .9:細字表格(振動標準表)在 .82 對比太低;
    filter 不加在整個 .ufig-b 上:hover / 焦點外框和放大鍵維持原亮度,焦點框對比不打折 */
-@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .ufig-b{background:#e6e6e6} :root:not([data-theme="light"]) .ufig-b img{filter:brightness(.9)} }
-:root[data-theme="dark"] .ufig-b{background:#e6e6e6}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .ufig-b{background:transparent} :root:not([data-theme="light"]) .ufig-b img{filter:brightness(.9)} }
+:root[data-theme="dark"] .ufig-b{background:transparent}   /* 12-13:圖照原比例後不需要白底襯邊;灰框在深色頁上很突兀,改透明(只剩邊線) */
 :root[data-theme="dark"] .ufig-b img{filter:brightness(.9)}
+/* 投影片縮圖(白底投影片)在深色頁整片發白:比照講義圖壓暗(巡檢 12-13 14:47) */
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .thumb img{filter:brightness(.85)} }
+:root[data-theme="dark"] .thumb img{filter:brightness(.85)}
 html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景頁不捲。只鎖 html:body 是 height:100%,連 body 一起鎖會變成一個畫面高的裁切框,背景跳回頂端;scrollbar-gutter 留住捲軸寬,內容不重排 */
 #lightbox{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;width:100vw;background:rgba(2,6,23,.97);overscroll-behavior:contain;touch-action:pan-y pinch-zoom;z-index:50;display:flex;align-items:center;justify-content:center}   /* 寬 100vw 而不是 inset:0:鎖住時 html 留著捲軸寬(scrollbar-gutter),inset:0 只蓋到捲軸左邊、右邊露出一條頁面;不讓 html 常駐 gutter,是因為那會讓每頁(包括不捲的頁)右邊都多一條空白 */
 #lb-img{max-width:90vw;max-height:86vh;border-radius:6px;box-shadow:0 10px 50px rgba(0,0,0,.6)}
@@ -438,15 +460,14 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
   .cards{grid-template-columns:1fr}
   .tabbar{margin:0 0 16px}
   .tab{padding:9px 11px;font-size:14px}
-  /* 步驟標題:標題整行,數量與「完成」在第二行 */
-  .step-head{flex-wrap:wrap;gap:8px 10px;padding:12px}
-  .step-hb{flex:1 1 100%;gap:10px}
-  .step-chk{min-height:44px;padding:0 10px;margin:-6px 0}  /* 「完成」觸控區 44px,和標題列(點了會收合)分開 */
+  /* 步驟標題:一列排完 [章號 標題/數量][完成][⌄](巡檢 12-13 22:47:「完成」原本自己佔第二列,標題列 109px 高) */
+  .step-head{gap:6px;padding:10px 8px 10px 12px}
+  .step-hb{flex:1 1 0;gap:10px}
+  .step-chk{min-height:44px;padding:0 6px;margin:-6px 0;flex:none}  /* 「完成」觸控區 44px,和標題列(點了會收合)分開 */
   .step-chk input{width:20px;height:20px}
-  .step-title{flex:1 1 calc(100% - 44px);font-size:15px}
+  .step-title{flex:1 1 0;min-width:0;font-size:15px}
   .step-meta{display:block;margin:4px 0 0}
-  .step-chk{margin-left:40px}
-  .step-toggle{margin-left:auto}
+  .step-toggle{flex:none}
   .step-body{padding:2px 12px 14px}
   /* 公式:名稱在上、公式在下 */
   .formula{flex-direction:column;align-items:stretch;gap:2px}
@@ -465,7 +486,7 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
   .nl-prev{left:0;justify-content:flex-start;padding-left:2px;background:var(--bg)}
   .nl-next{right:0;justify-content:flex-end;padding-right:2px;background:var(--bg)}
   .nl-arr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:6px}
-  .noteitem{flex:none;white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis;background:var(--surface);border-color:var(--line)}
+  .noteitem{flex:none;white-space:nowrap;max-width:calc(100% - 88px);overflow:hidden;text-overflow:ellipsis;background:var(--surface);border-color:var(--line)}
   .markdown-body{padding:16px 14px}
   /* 寬內容各自左右滑動 */
   .markdown-body table{display:block;overflow-x:auto;white-space:nowrap}
@@ -485,6 +506,17 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
   #lb-open{top:10px;left:10px}
   #lb-cap{bottom:84px;padding:0 12px}
   .embedwrap iframe{height:70vh}
+  .embedwrap.emb-inline{border:0;padding:0;background:none;box-shadow:none}   /* 手機內嵌:只留 iframe 一層框,內容不被兩層內距擠窄 */
+  /* 觸控目標 ≥ 44px 高、視覺不變(巡檢 12-19 06:47):學習目標整列 label 都能點(勾選框仍 20×20),上下 padding 用負 margin 抵掉;
+     「開新視窗」是 inline,上下 padding 不影響行高 */
+  .uobj label{padding:10px 0;margin:-10px 0}
+  .embed-open{padding:12px 0}
+}
+/* 手機 ≤480px:章節卡片套三層,重點公式框只剩 302px(390 寬),第 3、4 條要橫滑 → 公式框與步驟內容左右 padding 縮小(巡檢 12-17 14:47) */
+@media(max-width:480px){
+  .step-body{padding-left:8px;padding-right:8px}
+  .formulas{padding-left:8px;padding-right:8px}
+  .formula .feq{font-size:15px}   /* 第 2 章第 3、4 條 337/345px → 約 316/324px,放得進 326px */
 }
 
 /* ===== v3:原教材例題 · 專業詳解 ===== */
@@ -492,7 +524,8 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
 .textsize{display:flex;align-items:center;gap:6px;margin:0 16px 8px;font-size:12px;color:var(--side-muted)}
 .textsize button{background:var(--side-2);color:var(--side-text);border:1px solid var(--side-line);border-radius:6px;padding:3px 9px;cursor:pointer;font-family:inherit}
 .textsize button:hover{border-color:var(--side-accent)}
-.textsize #theme-btn{margin-left:auto;display:flex;align-items:center;padding:4px 7px}
+.textsize #theme-btn{margin-left:auto;display:flex;align-items:center;justify-content:center;padding:4px 7px}
+@media(min-width:821px){.textsize button{min-width:32px;min-height:32px}}   /* 桌機也至少 32px 好點;手機在上面 @media 是 44px,不能被這條蓋掉 */
 .probs{margin:18px 0}
 .probs > .sl-t{font-weight:700;font-size:15px;color:var(--text);margin-bottom:10px}
 .sl-sub{display:block;font-weight:400;font-size:12.5px;color:var(--muted);margin-top:2px}
@@ -526,7 +559,10 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
 .mjx-nb{white-space:nowrap}  /* 行內公式 + 緊接的標點不拆行 */
 .mjx-nb.mx-b{display:inline-block}  /* 行內公式從行中間開始放不下:整段換到下一行 */
 .mjx-nb.mx-x{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle}  /* 比題卡寬的行內公式:自己左右滑 */
-.prob-q .mx-x.xs,.prob-q mjx-container.xs,.prob-q table.xs,.prob-sol .mx-x.xs,.prob-sol mjx-container.xs,.prob-sol table.xs,.prob-plain .mx-x.xs,.prob-plain mjx-container.xs,.prob-plain table.xs,.prob-hints li .mx-x.xs,.prob-hints li mjx-container.xs,.prob-hints li table.xs,.unit .markdown-body .mx-x.xs,.unit .markdown-body mjx-container.xs,.unit .markdown-body table.xs,#notebody .mx-x.xs,#notebody mjx-container.xs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}  /* 還能往右滑:只淡出公式本身(筆記表格另有 64px 的 #notebody table.xs) */
+.prob-q .mx-x.xs,.prob-q mjx-container.xs,.prob-q table.xs,.prob-sol .mx-x.xs,.prob-sol mjx-container.xs,.prob-sol table.xs,.prob-plain .mx-x.xs,.prob-plain mjx-container.xs,.prob-plain table.xs,.prob-hints li .mx-x.xs,.prob-hints li mjx-container.xs,.prob-hints li table.xs,.unit .markdown-body .mx-x.xs,.step-body .markdown-body .mx-x.xs,.unit .markdown-body mjx-container.xs,.step-body .markdown-body mjx-container.xs,.unit .markdown-body table.xs,.step-body .markdown-body table.xs,#notebody .mx-x.xs,#notebody mjx-container.xs,.formula .feq mjx-container.xs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}  /* 還能往右滑:只淡出公式本身(筆記表格另有 64px 的 #notebody table.xs) */
+/* 算式(展開式、超寬行內)還能往右滑:不淡出內容(切口剛好落在空白時淡出看不到,像算式已經結束,巡檢 12-13 22:47 VIBRATION 筆記 3),改在右緣畫 28px 陰影(背景不跟內容捲,捲到底 app.js xsHint 拿掉 .xs 就消失);手機 .mx-ov 的底部軌道疊在下面 */
+.prob-q .mx-x.xs,.prob-q mjx-container.xs,.prob-sol .mx-x.xs,.prob-sol mjx-container.xs,.prob-plain .mx-x.xs,.prob-plain mjx-container.xs,.prob-hints li .mx-x.xs,.prob-hints li mjx-container.xs,.unit .markdown-body .mx-x.xs,.step-body .markdown-body .mx-x.xs,.unit .markdown-body mjx-container.xs,.step-body .markdown-body mjx-container.xs,#notebody .mx-x.xs,#notebody mjx-container.xs,.formula .feq mjx-container.xs{-webkit-mask-image:none;mask-image:none;background:linear-gradient(to left,var(--mx-shade),transparent) right top/28px 100% no-repeat}
+.prob-q .mx-x.xs.mx-ov,.prob-q mjx-container.xs.mx-ov,.prob-sol .mx-x.xs.mx-ov,.prob-sol mjx-container.xs.mx-ov,.prob-plain .mx-x.xs.mx-ov,.prob-plain mjx-container.xs.mx-ov,.prob-hints li .mx-x.xs.mx-ov,.prob-hints li mjx-container.xs.mx-ov,.unit .markdown-body .mx-x.xs.mx-ov,.step-body .markdown-body .mx-x.xs.mx-ov,.unit .markdown-body mjx-container.xs.mx-ov,.step-body .markdown-body mjx-container.xs.mx-ov,#notebody .mx-x.xs.mx-ov,#notebody mjx-container.xs.mx-ov,.formula .feq mjx-container.xs.mx-ov{background:linear-gradient(var(--mx-track),var(--mx-track)) left bottom/100% 4px no-repeat,linear-gradient(to left,var(--mx-shade),transparent) right top/28px calc(100% - 4px) no-repeat}
 .prob-acts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
 .pai{position:relative;margin-left:auto}
 .pai-btn{list-style:none;display:inline-flex;align-items:center;gap:4px;user-select:none}
@@ -558,7 +594,7 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
 .prob-ans>b{color:var(--ok-ink)}
 .prob-pit>b{color:var(--warn-ink)}
 .prob-orig{margin:8px 0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
-.prob-orig img{max-width:100%;border:1px solid var(--line);border-radius:var(--r-sm);cursor:zoom-in}
+.prob-orig img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-sm);cursor:zoom-in}
 .prob-sol{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
 .prob-ans{background:var(--ok-soft);border:1px solid var(--ok-line);border-radius:var(--r-sm);padding:9px 13px;margin:8px 0;font-size:14.5px}
 .prob-pit{background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:var(--r-sm);padding:9px 13px;margin:8px 0;font-size:14px}
@@ -733,6 +769,8 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 .embed-meta a{color:var(--accent-ink)}
 .embed-big{display:flex;width:100%;box-sizing:border-box;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:14px;font-size:16px;font-weight:600;margin:8px 0 4px}
 .embed-big .ic{width:20px;height:20px}
+.tab-missing{margin:0 0 12px;padding:8px 12px;border-radius:var(--r-sm);background:var(--surface-2);border:1px solid var(--line);color:var(--text-2);font-size:14.5px}
+.pdf-line{margin:6px 0 0;font-size:13.5px;line-height:1.6;color:var(--text-2)}
 .embed-d,.embed-why{margin:0 2px 8px;font-size:14.5px;line-height:1.6;color:var(--text-2)}
 .embed-why{color:var(--muted);font-size:13.5px}
 .tb-s{display:none}
@@ -853,6 +891,13 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 /* 「練習：」「用在：」的連結:inline(不是 inline-block),連結和後面的「、」之間不會斷行,長題名也能在連結內折行;
    上下 padding 讓觸控高度 ≥ 44px,inline 的 padding 不影響行距 */
 .ujump{display:inline;padding:13px 2px;color:var(--accent-ink)}
+/* 手機:inline 連結上下 padding 13px 但行高只有約 21px,多行時相鄰兩行的觸控範圍重疊 → 一個連結一列,15px 字,「、」藏起來(巡檢 12-18 06:47)
+   12-18 14:47:不用 min-height 置中(單行上下多空、兩行緊貼,間距忽大忽小),改成固定 padding 10px + 行高 24px(單行剛好 44px),連結之間 gap 4px */
+@media(max-width:820px){
+  .uobj-cov,.usrc-u{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+  .uobj-cov .ujump,.usrc-u .ujump{display:block;padding:10px 2px;font-size:15px;line-height:24px}
+  .uobj-cov .ujsep,.usrc-u .ujsep{display:none}
+}
 .ulist{margin:0;padding-left:22px;line-height:1.7}
 .uhours{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .uhours>div{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 12px;min-width:84px}

@@ -20,7 +20,7 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0d1a">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Crect width=%2240%22 height=%2240%22 rx=%2210%22 fill=%22%233e63dd%22/%3E%3Cpath d=%22M7 12.5Q13.5 10 20 13v17q-6.5-3-13-.5Z%22 fill=%22%23fff%22/%3E%3Cpath d=%22M33 12.5Q26.5 10 20 13v17q6.5-3 13-.5Z%22 fill=%22%23dfe6fd%22/%3E%3Cpath d=%22M22.5 26.5h3v-3.5h3v-3.5h3v8%22 fill=%22none%22 stroke=%22%233e63dd%22 stroke-width=%222.4%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2231.5%22 cy=%2216%22 r=%222%22 fill=%22%23ffcc4d%22/%3E%3C/svg%3E">
 <script>try { var t = localStorage.getItem("stust_theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="style.css?v=c0fb1218">
+<link rel="stylesheet" href="style.css?v=35ed473d">
 <noscript><style>.boot{display:none}</style></noscript>
 </head>
 <body>
@@ -79,11 +79,11 @@
     options: { ignoreHtmlClass: "tex2jax_ignore|mathjax_ignore" }   // MathJax 3.2 預設只認 mathjax_ignore;app.js 延後排版用 tex2jax_ignore
   };
 </script>
-<script src="mathjax-tex-svg.js?v=d4295dc3" id="MathJax-script" async></script>
+<script src="mathjax-tex-svg.js?v=d4295dc3" id="MathJax-script" async onerror="window.__mjErr=1"></script>   <!-- 404 / 斷線:app.js 啟動時就知道,不用等逾時 -->
 <script src="marked.min.js?v=3e7e7d7f"></script>
-<script src="data.js?v=a66a2780" onerror="stustBootFail()"></script>
-<script src="data/index.js?v=53f71098" onerror="window.SITE_INDEX=null"></script>
-<script src="app.js?v=b8d12403" onerror="stustBootFail()"></script>
+<script src="data.js?v=d7606bca" onerror="stustBootFail()"></script>
+<script src="data/index.js?v=1a5901c3" onerror="window.SITE_INDEX=null"></script>
+<script src="app.js?v=8847ac30" onerror="stustBootFail()"></script>
 <script>
   // app.js 跑到最後才設 stustAppOK;語法錯誤或啟動時丟例外 → 不會永遠停在「載入中 / 還在下載」
   // (data.js / app.js 下載失敗時 onerror 已經顯示網路版的提示,不蓋掉)

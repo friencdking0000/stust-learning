@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>振動互動模擬：單自由度、取樣與 FFT、2DOF 模態</title>
+<script>/* 先套網站存的主題(淺色/深色;沒存 = 跟系統),跟 index.html 一樣在畫面出來前設好,不閃 */
+try { var t = localStorage.getItem("stust_theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}</script>
+<style>
+:root{color-scheme:light dark;--bg:#ffffff;--panel:#f5f7fa;--text:#1b1f24;--muted:#56606c;--line:#d3d8df;--grid:#e7eaef;--axis:#6b7480;--c1:#1f63c6;--c2:#c2410c;--c3:#15803d;--c4:#7c3aed;--warn:#9a3412;--warnbg:#fff4e8;--track:#c9d0d9}
+/* 深色:單獨開時跟網站的主題設定(localStorage stust_theme,<head> 的 script 設 data-theme);沒設定(auto)才跟系統(巡檢 12-15 14:47) */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f141b;--panel:#171e27;--text:#e6e9ee;--muted:#a0a9b4;--line:#2e3846;--grid:#222b36;--axis:#8a94a0;--c1:#6aa8ff;--c2:#ff9a5c;--c3:#4ade80;--c4:#b794ff;--warn:#fdba74;--warnbg:#2a1d12;--track:#3a4654}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f141b;--panel:#171e27;--text:#e6e9ee;--muted:#a0a9b4;--line:#2e3846;--grid:#222b36;--axis:#8a94a0;--c1:#6aa8ff;--c2:#ff9a5c;--c3:#4ade80;--c4:#b794ff;--warn:#fdba74;--warnbg:#2a1d12;--track:#3a4654}
+:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font:15px/1.55 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;padding:10px 12px 24px;max-width:1200px;margin:0 auto}
+h1{font-size:17px;margin:2px 0 8px}
+h2{font-size:16px;margin:4px 0 8px}
+h3{font-size:14px;margin:10px 0 4px}
+[role=tablist]{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;border-bottom:1px solid var(--line);margin-bottom:10px}
+/* 分頁列右緣漸層:還有分頁沒露出來時提示可橫捲;捲到底(.end)或排得下就拿掉(巡檢 12-15 06:47) */
+.tabwrap{position:relative}
+.tabwrap::after{content:"";position:absolute;top:0;right:0;bottom:1px;width:36px;pointer-events:none;background:linear-gradient(to right,transparent,var(--bg));transition:opacity .15s}
+.tabwrap.end::after{opacity:0}
+/* √ 用數學字型:部分中文字型的 √ 自帶橫線,看起來像 √‾ */
+.rt{font-family:"Cambria Math","STIX Two Math","Noto Sans Math","Times New Roman",serif;font-weight:400}
+[role=tab]{flex:0 0 auto;white-space:nowrap}
+[role=tab]{padding:8px 12px;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;text-decoration:none;color:var(--muted);background:var(--panel);font-size:14px;min-height:40px;display:flex;align-items:center}
+[role=tab][aria-selected=true]{color:var(--text);background:var(--bg);font-weight:600;position:relative;top:1px;border-color:var(--line)}
+.tn-s{display:none}   /* 手機短名;下面 ≤480px 才顯示(要放在 @media 之前,不然會蓋掉) */
+/* 390px 手機:三個分頁平分一列、字換行,全部看得到、不用橫捲(巡檢 12-16 06:47:第三個被切成「2DO…」;要放在上面 [role=tab] 規則之後才蓋得過) */
+@media (max-width:480px){
+  [role=tablist]{overflow-x:visible}
+  [role=tab]{flex:1 1 0;min-width:0;white-space:normal;justify-content:center;text-align:center;line-height:1.3;padding:6px 6px;font-size:13.5px;min-height:44px}
+  .tabwrap::after{display:none}
+  /* 「單自由度強迫振動」在 1/3 寬會剩「動」一個字孤行:手機用短名(巡檢 12-16 22:47) */
+  .tn-l{display:none}.tn-s{display:inline}
+}
+/* 「回課程」做成按鈕:至少 44px 高,好按(巡檢 12-15 14:47) */
+.back{margin:0 0 .5rem}.back a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--c1);font-size:1rem;font-weight:600;text-decoration:none;box-sizing:border-box}
+.back a:hover{border-color:var(--c1)}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+.grid{display:grid;gap:12px}
+@media (min-width:760px){.grid{grid-template-columns:minmax(240px,290px) 1fr}}
+.ctrl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;align-self:start}
+.sl{margin:4px 0 10px}
+.sl-h{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.sl-h output{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+input[type=range]{width:100%;min-height:30px;margin:2px 0;accent-color:var(--c1)}
+/* 滑桿自己畫軌道:深色模式不再是白色軌道;已選的部分用 --p(JS 設百分比)上色(巡檢 12-15 06:47) */
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--c1) var(--p),var(--track) var(--p))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--track)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--c1)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:var(--bg);border:2px solid var(--c1)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--bg);border:2px solid var(--c1)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0;min-height:32px}
+.chk input{width:20px;height:20px}
+button{font:inherit;font-size:14px;padding:7px 12px;min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
+table.ro{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums;margin-top:6px}
+table.ro th{text-align:left;font-weight:500;color:var(--muted);padding:3px 4px 3px 0;vertical-align:top}
+table.ro td{text-align:right;padding:3px 0;font-weight:600}
+figure{margin:0 0 10px}
+canvas{display:block;width:100%;height:200px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+canvas.sm{height:160px}
+/* 第 3 張波形圖:每個寬度都把圖例畫在圖框下方,圖高加一列;寬螢幕原本放右上角會蓋到 t ≈ 1.9 的虛線(巡檢 12-18 06:47 後續) */
+canvas#c-t{height:184px}
+canvas.tall{height:300px}
+figcaption{font-size:13px;color:var(--muted);margin:4px 2px 0}
+.f{font-size:13.5px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0}
+.f p{margin:3px 0}
+.note{font-size:13.5px;color:var(--muted)}
+.key{background:var(--warnbg);color:var(--text);border-left:4px solid var(--warn);padding:8px 12px;border-radius:6px;font-size:14px;margin:8px 0}
+.key p{margin:3px 0}
+.al{color:var(--warn);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+</style>
+</head>
+<body>
+<p class="back"><a id="back" href="../../#/c/VIBRATION" target="_top">回課程</a></p>
+<script>/* 在課程網站的 iframe 裡(上層同源、有 SITE_DATA)「回課程」和 h1 都不顯示(本來就在課程頁,外層已有標題,巡檢 12-14 22:47);別的框架或跨網域讀不到上層 → 照常顯示;單獨開(手機、LINE 內建瀏覽器)才顯示,巡檢 12-14 06:47 */
+try { if (window.top !== window.self && window.parent.SITE_DATA) document.documentElement.className += " in-site"; } catch (e) {}</script>
+<style>.in-site .back,.in-site h1{display:none}</style>
+<h1>振動互動模擬（Vibration simulations）</h1>
+<div class="tabwrap" id="tabwrap"><nav role="tablist" aria-label="模擬主題" id="tablist">
+<a role="tab" id="t-sdof" href="#sdof" aria-controls="p-sdof"><span class="tn-l">單自由度強迫振動</span><span class="tn-s">SDOF 強迫振動</span></a>
+<a role="tab" id="t-sampling" href="#sampling" aria-controls="p-sampling">取樣、混疊與 FFT 解析度</a>
+<a role="tab" id="t-modes" href="#modes" aria-controls="p-modes">2DOF 自然頻率與模態</a>
+</nav></div>
+
+<section id="p-sdof" role="tabpanel" aria-labelledby="t-sdof">
+<h2>單自由度強迫振動（SDOF forced vibration）</h2>
+<div class="grid">
+<div class="ctrl">
+<div id="g-sdof"></div>
+<table class="ro" id="r-sdof"></table>
+</div>
+<div>
+<figure><canvas id="c-mag" role="img"></canvas><figcaption id="cap-mag"></figcaption></figure>
+<figure><canvas id="c-ph" role="img" class="sm"></canvas><figcaption id="cap-ph"></figcaption></figure>
+<figure><canvas id="c-t" role="img" class="sm"></canvas><figcaption id="cap-t"></figcaption></figure>
+<div class="f">
+<p>f<sub>n</sub> = (1/2π)·<span class="rt">√</span>(k/m) [Hz]；ω<sub>n</sub> = <span class="rt">√</span>(k/m) = 2π·f<sub>n</sub> [rad/s]；等效轉速 = f × 60 [rpm]（假設每轉激振一次，1×；每轉激振 p 次時軸轉速 = 60f/p）</p>
+<p>r = f / f<sub>n</sub> = ω / ω<sub>n</sub>；ζ = c / (2<span class="rt">√</span>(k·m))，c = 黏性阻尼係數 [N·s/m]</p>
+<p>|X/X<sub>st</sub>| = 1 / <span class="rt">√</span>((1 − r²)² + (2ζr)²)，X<sub>st</sub> = F₀ / k（靜變位 static deflection）</p>
+<p>φ = atan2(2ζr, 1 − r²)，由 0° 增加到 180°；ζ > 0 時 r = 1 處 φ = 90°</p>
+<p>F(t) = F₀·cos(ωt)，x(t) = X·cos(ωt − φ)；位移落後力的時間 Δt = φ / ω（φ 用弳度 rad，限 f > 0）</p>
+</div>
+<p class="note">適用條件：線性黏性阻尼（linear viscous damping）、簡諧外力（harmonic force）、穩態（steady state）；不含暫態（transient），不適用庫倫摩擦或非線性彈簧。本頁 ζ ≥ 0.01、f ≥ 0.1 Hz；ζ = 0 且 r = 1 時沒有有限的穩態解，f = 0 則是靜態問題。</p>
+</div>
+</div>
+</section>
+
+<section id="p-sampling" role="tabpanel" aria-labelledby="t-sampling" hidden>
+<h2>取樣、混疊與 FFT 解析度（sampling, aliasing, FFT resolution）</h2>
+<div class="grid">
+<div class="ctrl">
+<div id="g-samp1"></div>
+<label class="chk"><input type="checkbox" id="two"> 加第二個正弦（振幅 0.5）</label>
+<div id="g-samp2"></div>
+<label class="chk"><input type="checkbox" id="hann"> Hann 窗（Hann window）</label>
+<label class="chk"><input type="checkbox" id="db"> 頻譜用 dB 刻度</label>
+<table class="ro" id="r-samp"></table>
+</div>
+<div>
+<div class="key">
+<p>Δf 是頻譜格點間距（解析度），不是能量測的最低頻率；能信任的最低頻率還要看紀錄長度內有幾個週期，以及感測器的低頻截止</p>
+<p>取樣頻率 ≠ 感測器頻寬 ≠ 實際振動頻率</p>
+<p class="note">兩個相近頻率能不能分開，除了 Δf 還要看窗的主瓣寬度、兩者振幅差與雜訊。實際量測要在取樣「之前」用類比抗混疊濾波器（anti-aliasing filter）濾掉 fs/2 以上的成分；取樣之後混疊成分就分不回來。</p>
+</div>
+<figure><canvas id="c-samp" role="img"></canvas><figcaption id="cap-samp"></figcaption></figure>
+<figure><canvas id="c-spec" role="img"></canvas><figcaption id="cap-spec"></figcaption></figure>
+<div class="f">
+<p>x[n] = sin(2π·f_sig·n / fs)，n = 0 … N − 1</p>
+<p>T = N / fs；Δf = fs / N = 1 / T；Nyquist 頻率 = fs / 2</p>
+<p>混疊頻率 f_a = |f_sig − k·fs|，取整數 k 使 f_a 落在 0 … fs/2</p>
+<p>X[k] = Σ x[n]·w[n]·e^(−j2πkn/N)；第 k 格的頻率 = k·Δf</p>
+<p>單邊振幅 A[k] = 2|X[k]| / Σw[n]（k = 0 與 N 為偶數時的 k = N/2 不乘 2；本頁 N 一律為偶數）；矩形窗 w[n] = 1，週期型 Hann 窗（periodic Hann）w[n] = 0.5·(1 − cos(2πn/N))，Σw = N/2</p>
+<p>本頁直接計算 DFT（運算量 O(N²)）；FFT 是計算同一個 DFT 的快速演算法，結果相同。</p>
+<p>零初相位正弦剛好落在 fs/2，或頻率是 fs 的整數倍（折到 0 Hz）時，取樣值全為 0，頻譜上看不到它。</p>
+<p>f_sig·T 不是整數時，正弦在紀錄裡不是整數個週期，能量會漏到鄰近格點（洩漏 leakage）；Hann 窗讓遠處的洩漏大幅下降，代價是主峰變寬；整數週期時，加 Hann 窗後中心格兩側的相鄰格各為中心格的一半。</p>
+</div>
+</div>
+</div>
+</section>
+
+<section id="p-modes" role="tabpanel" aria-labelledby="t-modes" hidden>
+<h2>2DOF 自然頻率與模態（natural frequencies and mode shapes）</h2>
+<div class="grid">
+<div class="ctrl">
+<div id="g-modes"></div>
+<div class="row"><button type="button" id="play">播放動畫</button><button type="button" id="step">參考相位 +1/8 週期</button></div>
+<table class="ro" id="r-modes"></table>
+</div>
+<div>
+<figure><canvas id="c-modes" role="img" class="tall"></canvas><figcaption id="cap-modes"></figcaption></figure>
+<div class="f">
+<p>系統：牆 — k1 — m1 — k2 — m2 — k3 — 牆（k1 或 k3 = 0 表示該端自由）。條件：m1, m2 > 0；k1, k3 ≥ 0；k2 > 0（模態比公式需要 k2 > 0）。</p>
+<p>M = [[m1, 0], [0, m2]]，K = [[k1 + k2, −k2], [−k2, k2 + k3]]</p>
+<p>det(K − ω²M) = 0，令 λ = ω²：a·λ² − b·λ + c = 0，a = m1·m2，b = m1(k2 + k3) + m2(k1 + k2)，c = k1k2 + k1k3 + k2k3</p>
+<p>λ = (b ∓ <span class="rt">√</span>(b² − 4ac)) / (2a)；ω = <span class="rt">√</span>λ [rad/s]；f = ω / 2π [Hz]</p>
+<p>模態比（mode shape ratio）X2/X1 = (k1 + k2 − λ·m1) / k2；正 = 同相（in phase），負 = 反相（out of phase）</p>
+<p>動畫已放慢；第二列的動畫相位速率是第一列的 ω2/ω1 倍（超過 5 倍時以 5 倍播放，圖上會註明）。「參考相位 +1/8 週期」讓第一列前進 1/8 週期，第二列依同一倍率前進。箭頭 = 正規化模態向量（最大分量 = 1）。</p>
+<p>k1 = k3 = 0（兩端自由）時 ω1 = 0，第一模態是剛體模態（rigid-body mode）：q(t) = A + Bt，兩質量等量同向平移、不振盪，所以圖上不播放第一列，只畫箭頭。</p>
+</div>
+<p class="note">本頁為無阻尼（undamped）系統。若為比例阻尼（proportional damping，C = αM + βK），同一組無阻尼模態仍能把運動方程式解耦（這是充分條件）；非比例阻尼通常會讓模態彼此耦合，分析時可能需要複數模態（complex modes），見第 06 章。</p>
+</div>
+</div>
+</section>
+
+<script id="model">
+var VIB = (function () {
+  var TAU = 2 * Math.PI;
+  function need(ok, msg) { if (!ok) throw new RangeError(msg); }
+  function pos(v) { return typeof v === "number" && isFinite(v) && v > 0; }
+  function nonneg(v) { return typeof v === "number" && isFinite(v) && v >= 0; }
+  function isInt(v, lo) { return typeof v === "number" && Math.floor(v) === v && v >= lo; }
+  function sig(v, n) {
+    if (typeof v !== "number" || isNaN(v)) return "—";
+    if (!isFinite(v)) return v > 0 ? "∞" : "−∞";
+    if (v === 0) return "0";
+    var a = Math.abs(v);
+    if (a >= 1e6 || a < 1e-3) return v.toExponential(2);
+    return String(Number(v.toPrecision(n || 3)));
+  }
+  function naturalFreq(m, k) { need(pos(m) && pos(k), "m、k 必須是正的有限值"); var wn = Math.sqrt(k / m); return { wn: wn, fn: wn / TAU, rpm: wn / TAU * 60 }; }
+  function magRatio(r, z) { return 1 / Math.sqrt(Math.pow(1 - r * r, 2) + Math.pow(2 * z * r, 2)); }
+  function phaseDeg(r, z) { return Math.atan2(2 * z * r, 1 - r * r) * 180 / Math.PI; }
+  function peak(z) { return z < Math.SQRT1_2 ? { r: Math.sqrt(1 - 2 * z * z), mag: 1 / (2 * z * Math.sqrt(1 - z * z)) } : { r: 0, mag: 1 }; }
+  // 頻率比軸上限：3 到 6，避免 r 很大時共振區被壓扁；r 超過時由畫面標示「在圖框外」
+  function rAxis(r) { return Math.min(6, Math.max(3, Math.ceil(r * 1.15 * 2) / 2)); }
+  function aliasFreq(f, fs) { need(pos(fs) && nonneg(f), "fs 必須 > 0，f 必須 ≥ 0"); var g = ((f % fs) + fs) % fs; return g > fs / 2 ? fs - g : g; }
+  // 單一零初相位正弦 amp·sin(2πft) 取樣後的情形：in（0…fs/2 內）、alias（折疊）、nyq（落在或折到 fs/2）、dc（折到 0 Hz）
+  // nyq 與 dc 兩種情形的取樣值理論上全為 0；sign = 折疊後正弦的正負號
+  function component(f, fs, amp) {
+    var fa = aliasFreq(f, fs), g = ((f % fs) + fs) % fs, tol = 1e-9 * fs;
+    var kind = fa < tol ? "dc" : Math.abs(fa - fs / 2) < tol ? "nyq" : f > fs / 2 ? "alias" : "in";
+    return { f: f, amp: amp === undefined ? 1 : amp, fa: fa, sign: g > fs / 2 ? -1 : 1, kind: kind };
+  }
+  // 取樣點看起來像的波形：各成分折疊後同頻者依帶正負號的振幅相加，回傳 [{f, amp}]（amp 可為負，代表反相）
+  function apparent(comps) {
+    var out = [];
+    comps.forEach(function (q) {
+      if (q.kind === "dc" || q.kind === "nyq") return;
+      var hit = null; out.forEach(function (o) { if (Math.abs(o.f - q.fa) < 1e-9 * Math.max(1, q.fa)) hit = o; });
+      if (hit) hit.amp += q.sign * q.amp; else out.push({ f: q.fa, amp: q.sign * q.amp });
+    });
+    return out.filter(function (o) { return Math.abs(o.amp) > 1e-12; });
+  }
+  function freqRes(fs, N) { need(pos(fs) && isInt(N, 2), "fs 必須 > 0，N 必須是 ≥ 2 的整數"); return { T: N / fs, df: fs / N, nyq: fs / 2 }; }
+  function hann(N) { need(isInt(N, 2), "週期型 Hann 窗需要 N ≥ 2"); var w = new Float64Array(N); for (var n = 0; n < N; n++) w[n] = 0.5 * (1 - Math.cos(TAU * n / N)); return w; }
+  function dftMag(x) {
+    need(x && x.length >= 1, "DFT 至少需要 1 點");
+    var N = x.length, K = Math.floor(N / 2) + 1, c = new Float64Array(N), s = new Float64Array(N), out = new Float64Array(K);
+    for (var i = 0; i < N; i++) { c[i] = Math.cos(TAU * i / N); s[i] = Math.sin(TAU * i / N); }
+    for (var k = 0; k < K; k++) {
+      var re = 0, im = 0, idx = 0;
+      for (var n = 0; n < N; n++) { re += x[n] * c[idx]; im -= x[n] * s[idx]; idx += k; if (idx >= N) idx -= N; }
+      out[k] = Math.sqrt(re * re + im * im);
+    }
+    return out;
+  }
+  // 單邊振幅：DC 與（偶數 N 的）Nyquist 格不乘 2；繪圖與選峰共用這一份
+  function singleSided(mag, N, sw) {
+    need(sw > 0, "窗權重和必須 > 0");
+    var a = new Float64Array(mag.length);
+    for (var k = 0; k < mag.length; k++) a[k] = (k === 0 || (N % 2 === 0 && k === N / 2) ? 1 : 2) * mag[k] / sw;
+    return a;
+  }
+  // 最大非 DC 格點；全部低於 floor（例如取樣值全為 0，只剩浮點殘值）時回傳 -1
+  function peakBin(amp, floor) {
+    var fl = floor === undefined ? 1e-9 : floor, best = -1;
+    for (var k = 1; k < amp.length; k++) if (amp[k] > fl && (best < 0 || amp[k] > amp[best])) best = k;
+    return best;
+  }
+  function toDb(a, floor) { return a > 0 ? Math.max(floor, 20 * Math.log10(a)) : floor; }
+  function twoDof(m1, m2, k1, k2, k3) {
+    need(pos(m1) && pos(m2) && nonneg(k1) && nonneg(k3) && pos(k2), "需要 m1, m2 > 0；k1, k3 ≥ 0；k2 > 0");
+    var a = m1 * m2, b = m1 * (k2 + k3) + m2 * (k1 + k2), c = k1 * k2 + k1 * k3 + k2 * k3;
+    var d = Math.sqrt(Math.max(0, b * b - 4 * a * c));
+    var lam = [Math.max(0, (b - d) / (2 * a)), (b + d) / (2 * a)];
+    var w = lam.map(Math.sqrt);
+    return { lam: lam, w: w, f: w.map(function (v) { return v / TAU; }),
+      ratio: lam.map(function (L) { return (k1 + k2 - L * m1) / k2; }) };
+  }
+  // 動畫相位速率：第一列為 1；ω1 = 0（剛體模態）時第一列不振盪、第二列獨立以 1 倍播放；比值超過 5 時截為 5
+  function animRates(w) {
+    if (!(w[0] > 1e-9 * Math.max(1, w[1]))) return { r: [0, 1], capped: false, rigid: true };
+    var q = w[1] / w[0];
+    return { r: [1, Math.min(q, 5)], capped: q > 5, rigid: false };
+  }
+  return { sig: sig, naturalFreq: naturalFreq, magRatio: magRatio, phaseDeg: phaseDeg, peak: peak, rAxis: rAxis, aliasFreq: aliasFreq,
+    component: component, apparent: apparent, freqRes: freqRes, hann: hann, dftMag: dftMag, singleSided: singleSided,
+    peakBin: peakBin, toDb: toDb, twoDof: twoDof, animRates: animRates };
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var TAU = 2 * Math.PI, PI = Math.PI;
+  var RM = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  var sig = VIB.sig;
+  function css(n) { return getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim(); }
+
+  /* ---------- sliders ---------- */
+  function slider(box, id, label, o) {
+    var d = document.createElement("div"); d.className = "sl";
+    d.innerHTML = '<div class="sl-h"><label for="s_' + id + '">' + label + '</label><output id="o_' + id + '" for="s_' + id + '"></output></div><input type="range" id="s_' + id + '">';
+    $(box).appendChild(d);
+    var el = $("s_" + id), out = $("o_" + id);
+    if (o.log) { el.min = 0; el.max = 1000; el.step = 1; } else { el.min = o.min; el.max = o.max; el.step = o.step; }
+    var exact = null; // 預設值精確保留（對數滑桿的格點會有捨入），使用者一動就改用滑桿值
+    var S = {
+      get: function () { if (exact !== null) return exact; var p = +el.value; return o.log ? o.min * Math.pow(o.max / o.min, p / 1000) : p; },
+      set: function (v) { el.value = o.log ? Math.round(Math.log(v / o.min) / Math.log(o.max / o.min) * 1000) : v; exact = v; upd(); },
+      el: el
+    };
+    function upd() { var t = (o.fmt || sig)(S.get()) + (o.unit ? " " + o.unit : ""); out.textContent = t; el.setAttribute("aria-valuetext", t);
+      el.style.setProperty("--p", ((el.value - el.min) / (el.max - el.min) * 100) + "%"); }
+    el.addEventListener("input", function () { exact = null; upd(); draw(); });
+    S.set(o.val);
+    return S;
+  }
+  var S = {};
+  S.m = slider("g-sdof", "m", "質量 m (mass)", { log: 1, min: 0.1, max: 100, val: 1, unit: "kg" });
+  S.k = slider("g-sdof", "k", "彈簧常數 k (stiffness)", { log: 1, min: 10, max: 1e6, val: Math.pow(TAU * 10, 2), unit: "N/m", fmt: function (v) { return sig(v, 4); } });
+  S.z = slider("g-sdof", "z", "阻尼比 ζ (damping ratio)", { min: 0.01, max: 1, step: 0.01, val: 0.05, unit: "（無因次）", fmt: function (v) { return v.toFixed(2); } });
+  S.f = slider("g-sdof", "f", "激振頻率 f (excitation frequency)", { log: 1, min: 0.1, max: 1000, val: 8, unit: "Hz" });
+  S.fsig = slider("g-samp1", "fsig", "訊號頻率 f_sig (signal)", { min: 0.5, max: 1000, step: 0.5, val: 50, unit: "Hz" });
+  S.fs = slider("g-samp1", "fs", "取樣頻率 fs (sampling frequency)", { min: 10, max: 2000, step: 1, val: 1000, unit: "Hz" });
+  S.N = slider("g-samp1", "N", "取樣點數 N (number of samples)", { min: 8, max: 2048, step: 8, val: 256, unit: "點" });
+  S.f2 = slider("g-samp2", "f2", "第二個正弦頻率 f₂", { min: 0.5, max: 1000, step: 0.5, val: 120, unit: "Hz" });
+  S.m1 = slider("g-modes", "m1", "質量 m1", { min: 0.1, max: 10, step: 0.1, val: 1, unit: "kg" });
+  S.m2 = slider("g-modes", "m2", "質量 m2", { min: 0.1, max: 10, step: 0.1, val: 1, unit: "kg" });
+  S.k1 = slider("g-modes", "k1", "k1（牆–m1）", { min: 0, max: 200, step: 1, val: 100, unit: "N/m" });
+  S.k2 = slider("g-modes", "k2", "k2（m1–m2）", { min: 1, max: 200, step: 1, val: 100, unit: "N/m" });
+  S.k3 = slider("g-modes", "k3", "k3（m2–牆）", { min: 0, max: 200, step: 1, val: 100, unit: "N/m" });
+  ["two", "hann", "db"].forEach(function (id) { $(id).addEventListener("change", draw); });
+
+  /* ---------- plotting ---------- */
+  function prep(cv) {
+    var r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    var w = Math.max(50, Math.round(r.width)), h = Math.max(50, Math.round(r.height));
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    var c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+    c.font = "11px system-ui,sans-serif"; c.lineJoin = "round";
+    return { c: c, w: w, h: h };
+  }
+  function niceStep(span, n) {
+    var raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
+  }
+  function axes(cv, o) {
+    var g = prep(cv), c = g.c, L = 44, R = 10, T = 22, B = 32 + (o.below || 0), pw = g.w - L - R, ph = g.h - T - B;
+    var A = { c: c, w: g.w, h: g.h, L: L, T: T, pw: pw, ph: ph,
+      X: function (x) { return L + (x - o.x0) / (o.x1 - o.x0) * pw; },
+      Y: function (y) { return T + (o.y1 - y) / (o.y1 - o.y0) * ph; } };
+    var grid = css("grid"), ax = css("axis"), mu = css("muted");
+    c.lineWidth = 1;
+    var xs = o.xstep || niceStep(o.x1 - o.x0, Math.max(3, Math.floor(pw / 70)));
+    var ys = o.ystep || niceStep(o.y1 - o.y0, Math.max(2, Math.floor(ph / 35)));
+    c.fillStyle = mu; c.textAlign = "center"; c.textBaseline = "top";
+    for (var x = Math.ceil(o.x0 / xs - 1e-9) * xs; x <= o.x1 + 1e-9; x += xs) {
+      var px = A.X(x); c.strokeStyle = grid; c.beginPath(); c.moveTo(px, T); c.lineTo(px, T + ph); c.stroke();
+      c.fillText(sig(Math.round(x / xs) * xs, 4), px, T + ph + 3);
+    }
+    c.textAlign = "right"; c.textBaseline = "middle";
+    for (var y = Math.ceil(o.y0 / ys - 1e-9) * ys; y <= o.y1 + 1e-9; y += ys) {
+      var py = A.Y(y); c.strokeStyle = grid; c.beginPath(); c.moveTo(L, py); c.lineTo(L + pw, py); c.stroke();
+      if (o.ytmax == null || y <= o.ytmax + 1e-9) c.fillText(sig(Math.round(y / ys) * ys, 4), L - 4, py);  // ytmax 以上只畫格線不標數字
+    }
+    c.strokeStyle = ax; c.strokeRect(L + 0.5, T + 0.5, pw, ph);
+    c.textAlign = "right"; c.textBaseline = "bottom"; c.fillStyle = mu; c.fillText(o.xl, L + pw, g.h - 1);
+    c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText(o.yl, 4, T - 6);  // 縱軸名稱畫在圖框上方,不壓到刻度(巡檢 12-15 06:47)
+    return A;
+  }
+  function clip(A) { A.c.save(); A.c.beginPath(); A.c.rect(A.L, A.T, A.pw, A.ph); A.c.clip(); }
+  function path(A, xs, ys, color, lw, dash) {
+    var c = A.c; clip(A); c.strokeStyle = color; c.lineWidth = lw || 1.5; c.setLineDash(dash || []);
+    c.beginPath();
+    for (var i = 0; i < xs.length; i++) { var px = A.X(xs[i]), py = A.Y(ys[i]); if (i) c.lineTo(px, py); else c.moveTo(px, py); }
+    c.stroke(); c.setLineDash([]); c.restore();
+  }
+  function vline(A, x, color, label, dash, dy) {
+    var c = A.c, px = A.X(x); clip(A); c.strokeStyle = color; c.lineWidth = 1.2; c.setLineDash(dash || [4, 3]);
+    c.beginPath(); c.moveTo(px, A.T); c.lineTo(px, A.T + A.ph); c.stroke(); c.setLineDash([]); c.restore();
+    if (label) {
+      var tw = c.measureText(label).width, right = px + 4 + tw > A.L + A.pw - 2, x0 = right ? px - 4 - tw : px + 4, y = A.T + 16 + (dy || 0);
+      var L = A.leg;  // 窄寬時標籤會跑進右上角圖例:撞到就移到圖例下方(巡檢 12-14 22:47)
+      // 標籤蓋到峰值(A.avoid,共振峰在頂端最高):放得下就換到線的另一邊(巡檢 12-16 14:47)
+      if (A.avoid != null) {
+        var pk = A.X(A.avoid), hit = function (a) { return pk >= a - 8 && pk <= a + tw + 8; };
+        var alt = right ? px + 4 : px - 4 - tw, fits = alt >= A.L + 2 && alt + tw <= A.L + A.pw - 2;
+        if (hit(x0) && fits && !hit(alt)) { right = !right; x0 = alt; }
+      }
+      if (L && x0 < L.x1 && x0 + tw > L.x0 && y < L.y1 && y + 13 > L.y0) y = L.y1 + 3 + (dy || 0);
+      tag(A, label, right ? px - 4 : px + 4, y, right ? "right" : "left", "top", color);
+    }
+  }
+  function tag(A, text, x, y, align, base, color) {
+    // 文字加半透明底色、不出圖框左右緣
+    var c = A.c, tw = c.measureText(text).width, x0 = align === "right" ? x - tw : x;
+    x0 = Math.max(A.L + 2, Math.min(x0, A.L + A.pw - tw - 2));
+    var y0 = base === "top" ? y : base === "bottom" ? y - 12 : y - 6;
+    c.globalAlpha = 0.92; c.fillStyle = css("bg"); c.fillRect(x0 - 2, y0 - 1, tw + 4, 14); c.globalAlpha = 1;
+    c.fillStyle = color; c.textAlign = "left"; c.textBaseline = "top"; c.fillText(text, x0, y0);
+  }
+  function dot(A, x, y, color, r) { var c = A.c; c.fillStyle = color; c.beginPath(); c.arc(A.X(x), A.Y(y), r || 4.5, 0, TAU); c.fill(); }
+  function legBox(A, items) {
+    // 先算圖例框(右上角),vline 的標籤才知道要避開哪裡
+    var c = A.c, x = A.L + A.pw - 6, y = A.T + 4, bw = 0;
+    items.forEach(function (it) { bw = Math.max(bw, c.measureText(it[0]).width); });
+    A.leg = { x0: x - bw - 22, y0: y - 2, x1: x + 4, y1: y + 1 + items.length * 14 };
+    return bw;
+  }
+  function legend(A, items, below) {
+    if (below) {   // 窄寬:圖例排成一列,畫在刻度與軸名之間(axes 的 o.below 留了這一列),不蓋到曲線(巡檢 12-16 22:47)
+      var cc = A.c, xx = A.L, yy = A.T + A.ph + 18; cc.textAlign = "left"; cc.textBaseline = "top";
+      items.forEach(function (it) { cc.fillStyle = it[1]; cc.fillRect(xx, yy + 5, 14, 2.5); cc.fillText(it[0], xx + 18, yy); xx += 18 + cc.measureText(it[0]).width + 14; });
+      return;
+    }
+    var c = A.c, x = A.L + A.pw - 6, y = A.T + 4, bw = legBox(A, items); c.textAlign = "right"; c.textBaseline = "top";
+    c.globalAlpha = 0.85; c.fillStyle = css("bg"); c.fillRect(x - bw - 22, y - 2, bw + 26, items.length * 14 + 3); c.globalAlpha = 1;
+    items.forEach(function (it) { c.fillStyle = it[1]; c.fillText(it[0], x - 0, y); c.fillRect(x - c.measureText(it[0]).width - 18, y + 5, 14, 2.5); y += 14; });
+  }
+  function describe(cv, capId, text) { cv.setAttribute("aria-label", text); $(capId).textContent = text; }
+  function rows(id, list) { $(id).innerHTML = list.map(function (r) { return "<tr><th scope=\"row\">" + r[0].replace(/√/g, '<span class="rt">√</span>').replace(/_(n|st)(?![A-Za-z])/g, "<sub>$1</sub>") + "</th><td>" + r[1] + "</td></tr>"; }).join(""); }
+
+  /* ---------- tab 1: SDOF ---------- */
+  function drawSdof() {
+    var m = S.m.get(), k = S.k.get(), z = S.z.get(), f = S.f.get();
+    var nf = VIB.naturalFreq(m, k), r = f / nf.fn, H = VIB.magRatio(r, z), ph = VIB.phaseDeg(r, z), pk = VIB.peak(z);
+    var w = TAU * f, dt = ph / 180 * PI / w;
+    rows("r-sdof", [
+      ["自然頻率 f_n", sig(nf.fn, 4) + " Hz"], ["自然角頻率 ω_n", sig(nf.wn, 4) + " rad/s"], ["f_n 等效轉速", sig(nf.rpm, 4) + " rpm"],
+      ["激振 f", sig(f, 4) + " Hz"], ["激振 ω = 2πf", sig(w, 4) + " rad/s"], ["激振等效轉速", sig(f * 60, 4) + " rpm"],
+      ["頻率比 r = f/f_n", sig(r, 3)], ["放大倍率 |X/X_st|", sig(H, 3)], ["相位落後 φ", ph.toFixed(1) + "°"],
+      ["阻尼係數 c = 2ζ√(km)", sig(2 * z * Math.sqrt(k * m), 3) + " N·s/m"],
+      ["共振峰 (peak)", z < Math.SQRT1_2 ? "r = " + sig(pk.r, 3) + "，" + sig(pk.mag, 3) + " 倍" : "無峰值（ζ ≥ 0.707）"]
+    ]);
+    var rmax = VIB.rAxis(r), out = r > rmax, n = 1500, rs = [], i;
+    for (i = 0; i <= n; i++) rs.push(rmax * i / n);
+    if (pk.r > 0) { rs.push(pk.r); rs.sort(function (a, b) { return a - b; }); }
+    var ymax = Math.max(pk.mag, H, 1) * 1.1;
+    var A = axes($("c-mag"), { x0: 0, x1: rmax, y0: 0, y1: ymax, xl: "頻率比 r = f / fₙ", yl: "|X/Xₛₜ|" });
+    var grid = css("axis");
+    [0.1, 0.2, 0.5, 1].forEach(function (zz) { if (Math.abs(zz - z) > 0.005) path(A, rs, rs.map(function (x) { return VIB.magRatio(x, zz); }), grid, 0.8, [2, 3]); });
+    path(A, rs, rs.map(function (x) { return VIB.magRatio(x, z); }), css("c1"), 2);
+    var rr = out ? rmax : r, cut = [0.1, 0.2, 0.5].some(function (zz) { return VIB.peak(zz).mag > ymax; });
+    var legA = [["ζ = " + z.toFixed(2), css("c1")], ["虛線 ζ = 0.1, 0.2, 0.5, 1" + (cut ? "（峰頂超出圖框已裁切）" : ""), grid]];
+    legBox(A, legA);
+    A.avoid = pk.r > 0 && pk.r <= rmax ? pk.r : null;
+    vline(A, rr, css("c2"), out ? "r = " + sig(r, 3) + " 在圖框外 →" : "目前 r = " + sig(r, 3)); dot(A, rr, out ? VIB.magRatio(rmax, z) : H, css("c2"));
+    legend(A, legA);
+    describe($("c-mag"), "cap-mag", "放大倍率對頻率比：目前 r = " + sig(r, 3) + "，|X/Xₛₜ| = " + sig(H, 3) + "（ζ = " + z.toFixed(2) + "）。" + (out ? "目前 r 超出圖框（橫軸只畫到 r = " + rmax + "），標記畫在右緣。" : "") + (cut ? "淡色參考曲線的峰頂超出圖框，已裁切。" : "") + (pk.r > 0 ? "峰值在 r = " + sig(pk.r, 3) + "，約 " + sig(pk.mag, 3) + " 倍。" : ""));
+    var B = axes($("c-ph"), { x0: 0, x1: rmax, y0: 0, y1: 180, ystep: 45, xl: "頻率比 r", yl: "相位 φ (°)" });
+    path(B, rs, rs.map(function (x) { return VIB.phaseDeg(x, z); }), css("c1"), 2);
+    vline(B, rr, css("c2")); dot(B, rr, out ? VIB.phaseDeg(rmax, z) : ph, css("c2"));
+    describe($("c-ph"), "cap-ph", "相位對頻率比：r = " + sig(r, 3) + " 時 φ = " + ph.toFixed(1) + "°；ζ > 0 時 r = 1 處為 90°，r 遠大於 1 時趨近 180°。");
+    var ts = [], fF = [], fx = [];
+    for (i = 0; i <= 400; i++) { var t = 2 * i / 400; ts.push(t); fF.push(Math.cos(TAU * t)); fx.push(Math.cos(TAU * t - ph / 180 * PI)); }
+    // 圖例一律畫在圖框下方(CSS canvas#c-t 184px 留了這一列):圖框內每個角落都有曲線經過,上方空帶又留給落後 φ
+    var C = axes($("c-t"), { x0: 0, x1: 2, y0: -1.25, y1: 1.5, ytmax: 1.25, xstep: 0.25, ystep: 0.5, xl: "t / T（激振週期數）", yl: "各自正規化", below: 16 });
+    path(C, ts, fF, css("c3"), 2, [6, 4]); path(C, ts, fx, css("c1"), 2);
+    vline(C, 1, css("c3")); vline(C, 1 + ph / 360, css("c1"));
+    // 落後 φ 的箭頭和標籤畫在波峰(y = 1)和圖框上緣之間的空帶,標籤靠右對齊、收在 t = 1 那條線左邊:
+    // 這裡沒有曲線、垂直線、格線,也不會碰到右上角的圖例(巡檢 12-18 06:47;原本壓在底框和 y = -1 格線上)
+    var c = C.c, y0 = (C.T + C.Y(1)) / 2; c.strokeStyle = css("c2"); c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(C.X(1), y0); c.lineTo(C.X(1 + ph / 360), y0); c.stroke();
+    tag(C, "落後 φ = " + ph.toFixed(1) + "°", C.X(1) - 6, y0, "right", "middle", css("c2"));  // 和數值表、說明文字同樣取一位小數
+    legend(C, [["力 F(t)/F₀", css("c3")], ["位移 x(t)/X", css("c1")]], true);
+    describe($("c-t"), "cap-t", "穩態時間波形：位移峰值比力峰值晚 φ = " + ph.toFixed(1) + "°，即 Δt = " + sig(dt * 1000, 3) + " ms（激振週期 " + sig(1000 / f, 3) + " ms）。兩條曲線各自除以自己的振幅；實際位移振幅 X = " + sig(H, 3) + " × Xₛₜ。");
+  }
+
+  /* ---------- tab 2: sampling ---------- */
+  var DB_FLOOR = -80;
+  function drawSamp() {
+    var f1 = S.fsig.get(), fs = S.fs.get(), N = Math.round(S.N.get()), two = $("two").checked, f2 = S.f2.get();
+    var win = $("hann").checked, db = $("db").checked, R = VIB.freqRes(fs, N), i, k;
+    S.f2.el.disabled = !two;
+    var comps = [VIB.component(f1, fs, 1)]; if (two) comps.push(VIB.component(f2, fs, 0.5));
+    var names = ["f_sig", "f₂"], app = VIB.apparent(comps);
+    function sig_(t) { var s = 0; comps.forEach(function (q) { s += q.amp * Math.sin(TAU * q.f * t); }); return s; }
+    function appT(t) { var s = 0; app.forEach(function (o) { s += o.amp * Math.sin(TAU * o.f * t); }); return s; }
+    var odd = comps.some(function (q) { return q.kind !== "in"; });
+    function kindTxt(q, j) {
+      var nm = names[j] + " = " + sig(q.f, 4) + " Hz";
+      if (q.kind === "in") return nm + " 在 0 … fs/2 內，頻譜位置就是原頻率。";
+      if (q.kind === "alias") return nm + " 超過 Nyquist，折疊到 " + sig(q.fa, 4) + " Hz" + (q.sign < 0 ? "（反射後反相）" : "") + "。";
+      if (q.kind === "nyq") return nm + (q.f === fs / 2 ? " 剛好等於" : " 折疊到") + " Nyquist " + sig(R.nyq, 4) + " Hz：零初相位正弦的取樣值理論上全為 0。";
+      return nm + " 是 fs 的整數倍，折到 0 Hz（DC）：零初相位正弦的取樣值理論上全為 0。";
+    }
+    function onBin(q) { var b = q.fa / R.df; return Math.abs(b - Math.round(b)) < 1e-6; }
+    var list = [["紀錄長度 T = N/fs", sig(R.T, 4) + " s"], ["格點間距 Δf = fs/N = 1/T", sig(R.df, 4) + " Hz"], ["Nyquist 頻率 fs/2", sig(R.nyq, 4) + " Hz"]];
+    comps.forEach(function (q, j) {
+      list.push([names[j] + " 的週期數 " + names[j] + "·T", sig(q.f * R.T, 4) + (q.kind === "dc" || q.kind === "nyq" ? "" : onBin(q) ? "（對齊格點）" : "（不對齊格點）")]);
+      list.push([names[j] + " 理論折疊頻率", (q.kind === "in" ? "<span>" : '<span class="al">') + sig(q.fa, 4) + " Hz" + (q.kind === "dc" ? "（DC，樣本全 0）" : q.kind === "nyq" ? "（Nyquist，樣本全 0）" : "") + "</span>"]);
+    });
+    rows("r-samp", list);
+    // time plot
+    var M = Math.min(N, 48), tEnd = (M - 0.5) / fs, ms = tEnd < 1, u = ms ? 1000 : 1;
+    var amp = two ? 1.5 : 1;
+    var A = axes($("c-samp"), { x0: 0, x1: tEnd * u, y0: -amp * 1.2, y1: amp * 1.2, xl: "t (" + (ms ? "ms" : "s") + ")", yl: "x" });
+    var cyc = Math.max(f1, two ? f2 : 0) * tEnd, xs = [], ys = [];
+    if (cyc > 300) {
+      clip(A); A.c.fillStyle = css("grid"); A.c.fillRect(A.L, A.Y(amp), A.pw, A.Y(-amp) - A.Y(amp)); A.c.restore();
+    } else {
+      var np = Math.max(800, Math.ceil(cyc * 30));
+      for (i = 0; i <= np; i++) { var t = tEnd * i / np; xs.push(t * u); ys.push(sig_(t)); }
+      path(A, xs, ys, css("axis"), 1.2);
+    }
+    if (odd) {
+      xs = []; ys = []; for (i = 0; i <= 600; i++) { var t2 = tEnd * i / 600; xs.push(t2 * u); ys.push(appT(t2)); }
+      path(A, xs, ys, css("c2"), 2, [6, 4]);
+    }
+    for (i = 0; i < M; i++) dot(A, i / fs * u, sig_(i / fs), css("c1"), 3.2);
+    var lg = [["取樣點", css("c1")], [cyc > 300 ? "真實波形（太密，以色帶表示）" : "真實波形", css("axis")]];
+    if (odd) lg.push(["取樣點看起來像", css("c2")]);
+    legend(A, lg);
+    var looks = app.length ? app.map(function (o) { return sig(o.amp, 3) + "·sin(2π·" + sig(o.f, 4) + " Hz·t)"; }).join(" + ") : "0（取樣值全為 0；畫面上可能有 1e−15 級浮點殘值）";
+    describe($("c-samp"), "cap-samp", "顯示前 " + M + " 個取樣點（共 N = " + N + " 點，T = " + sig(R.T, 4) + " s，Nyquist = " + sig(R.nyq, 4) + " Hz）。" +
+      comps.map(kindTxt).join("") + (odd ? "取樣點合起來看起來像 " + looks + "。" : "取樣點能代表原波形的頻率。"));
+    // spectrum
+    var x = new Float64Array(N), w = win ? VIB.hann(N) : null, sw = 0;
+    for (i = 0; i < N; i++) { var wi = w ? w[i] : 1; x[i] = sig_(i / fs) * wi; sw += wi; }
+    var mag = VIB.dftMag(x), K = mag.length, lin = VIB.singleSided(mag, N, sw), best = VIB.peakBin(lin), ak = [], fk = [];
+    for (k = 0; k < K; k++) { ak.push(db ? VIB.toDb(lin[k], DB_FLOOR) : lin[k]); fk.push(k * R.df); }
+    var y0 = db ? DB_FLOOR : 0, y1 = db ? 5 : Math.max(1.1, Math.max.apply(null, ak) * 1.1);
+    var B = axes($("c-spec"), { x0: 0, x1: R.nyq, y0: y0, y1: y1, ystep: db ? 20 : 0, xl: "頻率 (Hz)，0 … fs/2", yl: db ? "振幅 (dB re 1)，低於 −80 dB 畫在 −80" : "單邊振幅 A[k]" });
+    var c = B.c, base = B.Y(y0), stepPx = B.pw / Math.max(1, K - 1);
+    clip(B); c.strokeStyle = css("c1"); c.lineWidth = stepPx > 4 ? 2 : 1;
+    c.beginPath(); for (k = 0; k < K; k++) { var px = B.X(fk[k]); c.moveTo(px, base); c.lineTo(px, B.Y(ak[k])); } c.stroke();
+    if (stepPx >= 6) for (k = 0; k < K; k++) dot(B, fk[k], ak[k], css("c1"), 2.4);
+    c.restore();
+    if (stepPx >= 3) { c.strokeStyle = css("axis"); c.beginPath(); for (k = 0; k < K; k++) { var bx = B.X(fk[k]); c.moveTo(bx, base); c.lineTo(bx, base - 4); } c.stroke(); }
+    comps.forEach(function (q, j) {
+      var lab = names[j];
+      var dy = j * 15; // 兩個成分折到同一頻率時標籤上下錯開
+      if (q.kind === "in") vline(B, q.f, css(j ? "c4" : "c3"), lab + " = " + sig(q.f, 4) + " Hz", null, dy);
+      else if (q.kind === "alias") vline(B, q.fa, css("c2"), lab + " 混疊到 " + sig(q.fa, 4) + " Hz", null, dy);
+      else vline(B, q.fa, css("c2"), lab + " → " + sig(q.fa, 4) + " Hz（樣本全 0）", null, dy);
+    });
+    var leak = comps.filter(function (q) { return q.kind === "in" || q.kind === "alias"; }).map(function (q) {
+      var j = comps.indexOf(q), nT = sig(q.fa / R.df, 4);
+      return onBin(q) ? names[j] + " 落在第 " + Math.round(q.fa / R.df) + " 格上" + (win ? "；加 Hann 窗後相鄰兩格各為中心格的一半（主瓣較寬）。" : "，沒有洩漏。")
+        : names[j] + " 位於第 " + nT + " 格，不在格點上，會洩漏（leakage）；最高格點的振幅不一定等於真實振幅。";
+    }).join("");
+    describe($("c-spec"), "cap-spec", "DFT 單邊振幅頻譜（" + (win ? "週期型 Hann 窗" : "矩形窗：N 點等權重") + "）：格點間距 Δf = " + sig(R.df, 4) + " Hz，共 " + K + " 個格點。" +
+      (best < 0 ? "沒有可辨識的峰值（取樣值全為 0，只剩浮點殘值）。" : "最大非 DC 格點：第 " + best + " 格 = " + sig(best * R.df, 4) + " Hz，單邊振幅 " + sig(lin[best], 3) + "（與圖上相同）。") +
+      leak + (db ? "dB 圖低於 −80 dB 的格點畫在 −80 dB。" : ""));
+  }
+
+  /* ---------- tab 3: 2DOF modes ---------- */
+  var anim = { th: PI / 2, last: 0, raf: 0, on: false };
+  function zig(c, x0, x1, y, amp) {
+    var n = 8, L = x1 - x0, lead = Math.min(8, L * 0.15);
+    c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + lead, y);
+    for (var i = 1; i < n; i++) c.lineTo(x0 + lead + (L - 2 * lead) * i / n, y + (i % 2 ? -amp : amp));
+    c.lineTo(x1 - lead, y); c.lineTo(x1, y); c.stroke();
+  }
+  function wall(c, x, y, side) {
+    c.beginPath(); c.moveTo(x, y - 22); c.lineTo(x, y + 22); c.stroke();
+    for (var j = -20; j <= 16; j += 8) { c.beginPath(); c.moveTo(x, y + j); c.lineTo(x + side * 6, y + j + 6); c.stroke(); }
+  }
+  function drawModes() {
+    var m1 = S.m1.get(), m2 = S.m2.get(), k1 = S.k1.get(), k2 = S.k2.get(), k3 = S.k3.get();
+    var R = VIB.twoDof(m1, m2, k1, k2, k3);
+    var desc = function (j) { var q = R.ratio[j]; return q > 0 ? "同相 (in phase)" : q < 0 ? "反相 (out of phase)" : "m2 不動"; };
+    var rt = VIB.animRates(R.w), key = [m1, m2, k1, k2, k3].join(",");
+    if (key !== lastKey) { lastKey = key; modesText(R, rt, desc); } // 參數改變才重建表格與 ARIA 文字，動畫影格只畫畫布
+    var g = prep($("c-modes")), c = g.c, W = g.w, rowH = g.h / 2;
+    var fg = css("text"), mu = css("muted");
+    for (var j = 0; j < 2; j++) {
+      var y = rowH * j + rowH * 0.5, xl = 14, xr = W - 14, span = xr - xl, p1 = xl + span / 3, p2 = xl + 2 * span / 3;
+      var v = [1, R.ratio[j]], s = Math.max(Math.abs(v[0]), Math.abs(v[1])); v = [v[0] / s, v[1] / s];
+      var Apx = span * 0.09, th = anim.th * rt.r[j], d1 = Apx * v[0] * Math.sin(th), d2 = Apx * v[1] * Math.sin(th);
+      var bw = Math.min(40, span * 0.11), bh = 30;
+      c.fillStyle = fg; c.textAlign = "left"; c.textBaseline = "top"; c.font = "600 12px system-ui,sans-serif";
+      c.fillText("模態 " + (j + 1) + "：ω" + (j + 1) + " = " + sig(R.w[j], 3) + " rad/s，f = " + sig(R.f[j], 3) + " Hz，X2/X1 = " + sig(R.ratio[j], 3) +
+        (j === 0 && rt.rigid ? "（ω1 = 0 剛體模態，不振盪）" : "") + (j === 1 && rt.capped ? "（動畫 5 倍速，實際 ω2/ω1 = " + sig(R.w[1] / R.w[0], 3) + "）" : ""), 8, rowH * j + 6);
+      c.font = "11px system-ui,sans-serif";
+      c.strokeStyle = mu; c.lineWidth = 1;
+      c.setLineDash([3, 3]); [p1, p2].forEach(function (p) { c.beginPath(); c.moveTo(p, y - bh / 2 - 6); c.lineTo(p, y + bh / 2 + 22); c.stroke(); }); c.setLineDash([]);
+      c.strokeStyle = fg; c.lineWidth = 1.4;
+      if (k1 > 0) wall(c, xl, y, -1); if (k3 > 0) wall(c, xr, y, 1);
+      if (k1 > 0) zig(c, xl, p1 + d1 - bw / 2, y, 6);
+      zig(c, p1 + d1 + bw / 2, p2 + d2 - bw / 2, y, 6);
+      if (k3 > 0) zig(c, p2 + d2 + bw / 2, xr, y, 6);
+      [[p1 + d1, "m1"], [p2 + d2, "m2"]].forEach(function (b) {
+        c.fillStyle = css("c1"); c.fillRect(b[0] - bw / 2, y - bh / 2, bw, bh);
+        c.fillStyle = css("bg"); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(b[1], b[0], y);
+      });
+      c.strokeStyle = css("c2"); c.fillStyle = css("c2"); c.lineWidth = 2.5;
+      [[p1, v[0]], [p2, v[1]]].forEach(function (a) {
+        var ya = y + bh / 2 + 14, xe = a[0] + Apx * a[1];
+        c.beginPath(); c.moveTo(a[0], ya); c.lineTo(xe, ya); c.stroke();
+        if (Math.abs(a[1]) > 0.02) { var dir = a[1] > 0 ? 1 : -1; c.beginPath(); c.moveTo(xe + dir * 2, ya); c.lineTo(xe - dir * 7, ya - 5); c.lineTo(xe - dir * 7, ya + 5); c.closePath(); c.fill(); }
+        c.textAlign = "center"; c.textBaseline = "top"; c.fillText(sig(a[1], 3), a[0], ya + 6);
+      });
+      if (j === 0) { c.strokeStyle = css("line"); c.lineWidth = 1; c.beginPath(); c.moveTo(0, rowH); c.lineTo(W, rowH); c.stroke(); }
+    }
+  }
+  var lastKey = "";
+  function modesText(R, rt, desc) {
+    rows("r-modes", [["ω1", sig(R.w[0], 4) + " rad/s"], ["f1 = ω1/2π", sig(R.f[0], 4) + " Hz"], ["模態 1 X2/X1", sig(R.ratio[0], 4) + "（" + desc(0) + "）"],
+      ["ω2", sig(R.w[1], 4) + " rad/s"], ["f2 = ω2/2π", sig(R.f[1], 4) + " Hz"], ["模態 2 X2/X1", sig(R.ratio[1], 4) + "（" + desc(1) + "）"]]);
+    var t = "2DOF 模態：模態 1 ω1 = " + sig(R.w[0], 4) + " rad/s（f1 = " + sig(R.f[0], 4) + " Hz），X2/X1 = " + sig(R.ratio[0], 4) + "，" + desc(0) +
+      "；模態 2 ω2 = " + sig(R.w[1], 4) + " rad/s（f2 = " + sig(R.f[1], 4) + " Hz），X2/X1 = " + sig(R.ratio[1], 4) + "，" + desc(1) + "。箭頭為正規化模態向量。" + (rt.rigid ? "第一模態 ω1 = 0 是剛體模態（rigid-body mode），只有等量同向平移，動畫中保持不動；第二列單獨播放。" : "");
+    $("c-modes").setAttribute("aria-label", t); $("cap-modes").textContent = t;
+  }
+  function loop(ts) {
+    if (!anim.on || cur !== "modes" || document.hidden) { anim.raf = 0; anim.last = 0; return; }
+    if (anim.last) anim.th += (ts - anim.last) / 1000 * TAU * 0.4;
+    anim.last = ts; drawModes(); anim.raf = requestAnimationFrame(loop);
+  }
+  function kick() { if (anim.on && !anim.raf && cur === "modes" && !document.hidden) anim.raf = requestAnimationFrame(loop); }
+  function setPlay(on) { anim.on = on; $("play").textContent = on ? "暫停動畫" : "播放動畫"; kick(); } // 按鈕名稱就是動作（播放／暫停），不另用按下狀態
+  if (RM.addEventListener) RM.addEventListener("change", function (e) { if (e.matches) setPlay(false); });
+  $("play").addEventListener("click", function () { setPlay(!anim.on); });
+  $("step").addEventListener("click", function () { setPlay(false); anim.th += PI / 4; drawModes(); });
+  document.addEventListener("visibilitychange", kick);
+
+  /* ---------- tabs, drawing ---------- */
+  var TABS = ["sdof", "sampling", "modes"], cur = null, pend = 0;
+  function draw() {
+    if (pend) return;
+    pend = requestAnimationFrame(function () {
+      pend = 0;
+      if (cur === "sdof") drawSdof(); else if (cur === "sampling") drawSamp(); else if (cur === "modes" && !anim.raf) drawModes();
+    });
+  }
+  function show(name, focus) {
+    if (TABS.indexOf(name) < 0) name = "sdof";
+    cur = name;
+    TABS.forEach(function (t) { var on = t === name, tb = $("t-" + t); tb.setAttribute("aria-selected", on ? "true" : "false"); tb.tabIndex = on ? 0 : -1; $("p-" + t).hidden = !on; });
+    if (focus) $("t-" + name).focus();
+    draw(); kick();
+  }
+  function go(name, focus) { try { history.replaceState(null, "", "#" + name); } catch (e) { } show(name, focus); }
+  TABS.forEach(function (t, i) {
+    var tb = $("t-" + t);
+    tb.addEventListener("click", function (e) { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go(t); });
+    tb.addEventListener("keydown", function (e) {
+      if (e.key === " " || e.key === "Spacebar") { e.preventDefault(); go(t, true); return; } // <a role=tab> 的 Space 預設會捲動頁面
+      var j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : null;
+      if (j === null) return; e.preventDefault(); go(TABS[(j + TABS.length) % TABS.length], true);
+    });
+  });
+  window.addEventListener("hashchange", function () { show(location.hash.slice(1)); });
+  var tl = $("tablist"), tw = $("tabwrap");
+  function tabEnd() { tw.classList.toggle("end", tl.scrollLeft + tl.clientWidth >= tl.scrollWidth - 2); }
+  tl.addEventListener("scroll", tabEnd, { passive: true }); window.addEventListener("resize", tabEnd); tabEnd();
+  window.addEventListener("resize", draw);
+  if (window.matchMedia) { var mq = matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", draw); }
+  // 網站另一個分頁切了主題:跟著換、重畫(巡檢 12-15 14:47)
+  window.addEventListener("storage", function (e) { if (e.key !== "stust_theme") return; var t = e.newValue; if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); draw(); });
+  show(location.hash.slice(1));
+  setPlay(!RM.matches);
+})();
+</script>
+</body>
+</html>
