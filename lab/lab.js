@@ -1,0 +1,658 @@
+/* 振動互動學習站(不需要建置步驟;資料由 site/lab_build.py 產生在 data/)
+   頁面:#/ 首頁、#/ch/N 章、#/ch/N/l/K 課、#/ch/N/quiz 小測驗、#/ch/N/exam 章末測驗、#/wrong 錯題本
+   作答紀錄只存在這台裝置的 localStorage(stust_lab_v1),不上傳。深淺色和課程網站共用 stust_theme。 */
+(function () {
+  "use strict";
+  var LS = "stust_lab_v1", TKEY = "stust_theme";
+  var main = document.getElementById("vl-main");
+  var IDX = window.LAB_INDEX || { weeks: [] };
+  window.LAB_CH = window.LAB_CH || {};
+
+  // ---------- 紀錄 ----------
+  function blank() { return { v: 1, q: {}, wrong: {}, lessons: {}, exams: [], last: null }; }
+  function load() { try { var s = JSON.parse(localStorage.getItem(LS)); if (s && s.v === 1) return Object.assign(blank(), s); } catch (e) { /* 壞掉的紀錄當成沒有 */ } return blank(); }
+  var S = load();
+  function save() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { /* 無痕模式:只是不保存 */ } wrongBadge(); }
+  function record(q, ok) {
+    var r = S.q[q.id] || { n: 0 };
+    r.n++; r.ok = ok; r.at = Date.now(); S.q[q.id] = r;
+    if (ok) delete S.wrong[q.id]; else S.wrong[q.id] = 1;
+    save();
+  }
+  function wrongBadge() { var n = Object.keys(S.wrong).length, el = document.getElementById("vl-wrong-n"); if (el) el.textContent = n ? String(n) : ""; }
+
+  // ---------- 工具 ----------
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function h(tag, attrs, html) { var e = document.createElement(tag); if (attrs) for (var k in attrs) { if (k === "class") e.className = attrs[k]; else e.setAttribute(k, attrs[k]); } if (html != null) e.innerHTML = html; return e; }
+  // markdown → HTML;$…$、$$…$$ 先收起來,marked 不會把公式裡的 _ * 當成強調
+  function md(t, inline) {
+    if (!t) return "";
+    var keep = [];
+    t = t.replace(/\$\$[\s\S]+?\$\$|\$(?!\s)(?:\\\$|[^$\n])+?\$/g, function (m) { keep.push(m); return "" + (keep.length - 1) + ""; });
+    var out = window.marked ? (inline ? marked.parseInline(t) : marked.parse(t)) : esc(t);
+    // 公式原文先包 .vl-tex 藏起來(MathJax 2 MB,慢網路會先露出 $T=0.497$),排版完 texDone 拆掉;在標籤屬性裡(alt="…")只放原文
+    out = out.replace(/(\d+)/g, function (m, i, off, str) {
+      return str.lastIndexOf("<", off) > str.lastIndexOf(">", off) ? esc(keep[+i]) : '<span class="vl-tex">' + esc(keep[+i]) + "</span>";
+    });
+    // 圖:手機上點了開大圖;捲到才載入
+    return out.replace(/<img ([^>]*?)src="([^"]+)"([^>]*)>/g, function (m, a, src, b) {
+      return '<a class="vl-imglink" href="' + src + '" target="_blank" rel="noopener"><img loading="lazy" ' + a + 'src="' + src + '"' + b + "></a>" +
+        '<small class="vl-imghint">點圖看大圖</small>';
+    });
+  }
+  var mjQueue = Promise.resolve();
+  // 排版完(成功或失敗)拆掉 .vl-tex:排好的公式或排不了的原文都露出來;拆成原本的子節點,版面跟沒包之前一樣
+  function texDone(el) {
+    [].slice.call(el.querySelectorAll(".vl-tex")).forEach(function (s) {
+      var p = s.parentNode; while (s.firstChild) p.insertBefore(s.firstChild, s); p.removeChild(s);
+    });
+  }
+  // MathJax 載入失敗(index.html 的 onerror)或等太久:全部 .vl-tex 先顯示原文;之後 MathJax 才到也會照常排版
+  function texFail() { document.documentElement.classList.add("vl-mjfail"); }
+  function typeset(el) {
+    var tries = 0;
+    (function go() {
+      // 還沒放進頁面的元素(交卷後的解析卡)不能排版:MathJax 量不到大小,會畫出巨大的字形;等放進去再排
+      if (!el.isConnected) { if (tries++ < 80) setTimeout(go, 50); return; }
+      // 排版一次只跑一個:同一頁好幾處同時排版(課文、模擬說明、題目)時,MathJax 會在別人改過的文字節點上切字而整段失敗(第 7 週第 1 課)
+      if (window.MathJax && MathJax.typesetPromise) mjQueue = mjQueue.then(function () {
+        if (!el.isConnected) return;
+        return MathJax.typesetPromise([el]).catch(function () {
+          // 整塊失敗時改成逐段排,壞掉的那一段留原文,其他段照常顯示
+          var parts = [].slice.call(el.querySelectorAll("p, li, td, th, summary, .cap, .vl-qtext, .vl-opt, .vl-fb > div"));
+          return parts.reduce(function (c, e) { return c.then(function () { return MathJax.typesetPromise([e]).catch(function () {}); }); }, Promise.resolve());
+        }).then(function () { fitMath(el); texDone(el); }, function () { texDone(el); });
+      });
+      else if (window.__mjErr) return;   // 載入失敗(index.html onerror 已加 .vl-mjfail,原文已顯示):不再等
+      else if (tries++ < 80) setTimeout(go, 150);
+      else {
+        // 12 秒還沒好:先顯示原文;MathJax 之後才載完就重排一次
+        texFail();
+        var sc = document.querySelector('script[src*="mathjax"]');
+        if (sc) sc.addEventListener("load", function () { tries = 0; setTimeout(go, 0); }, { once: true });
+      }
+    })();
+  }
+  // 行內公式比所在段落寬(手機上的長算式):只有這些改成可以左右滑,其他公式照常跟文字對齊
+  function fitMath(el) {
+    el.querySelectorAll("mjx-container:not([display='true'])").forEach(function (m) {
+      var box = m.parentElement;
+      while (box && getComputedStyle(box).display === "inline") box = box.parentElement;
+      if (box && m.getBoundingClientRect().width > box.clientWidth) m.classList.add("vl-wide");
+    });
+  }
+  function fmt(v) { var a = Math.abs(v); return a >= 1000 ? v.toFixed(1).replace(/\.0$/, "") : a >= 100 ? (+v.toFixed(2)).toString() : (+v.toPrecision(5)).toString(); }
+  function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "#888"; }
+
+  // 數值作答:全形數字、全形小數點、各種減號都收;後面可以接單位;中間有其他數字(400/3)就不收
+  function parseNum(raw) {
+    var s = String(raw).replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[．｡]/g, ".").replace(/[－−–]/g, "-").replace(/＋/g, "+").replace(/[，,](?=\d{3}(?!\d))/g, "").replace(/\s+/g, "");
+    var m = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i.exec(s);
+    if (!m) return NaN;
+    var rest = s.slice(m[0].length);
+    if (/[\d,，]/.test(rest)) return NaN;
+    return parseFloat(m[0]);
+  }
+  function within(v, q) { var t = q.tol || {}; return "abs" in t ? Math.abs(v - q.answer) <= t.abs : Math.abs(v - q.answer) <= (t.rel || 0.01) * Math.abs(q.answer); }
+  function tolText(q) { var t = q.tol || {}; return "abs" in t ? "誤差 ±" + t.abs + " " + q.unit + " 內算對" : "誤差 " + (t.rel * 100).toFixed(t.rel < 0.01 ? 1 : 0) + "% 內算對"; }
+
+  // ---------- 章節資料(之後章節多了才用得到動態載入) ----------
+  function ensureCh(n) {
+    if (window.LAB_CH[n]) return Promise.resolve(window.LAB_CH[n]);
+    return new Promise(function (ok, bad) {
+      var s = document.createElement("script");
+      s.src = "data/ch" + (n < 10 ? "0" : "") + n + ".js";
+      s.onload = function () { window.LAB_CH[n] ? ok(window.LAB_CH[n]) : bad(); };
+      s.onerror = bad;
+      document.head.appendChild(s);
+    });
+  }
+  function readyWeeks() { return IDX.weeks.filter(function (w) { return w.ready; }); }
+  function allQuestions() {
+    var out = [];
+    Object.keys(window.LAB_CH).forEach(function (k) { window.LAB_CH[k].questions.forEach(function (q) { out.push({ q: q, ch: window.LAB_CH[k] }); }); });
+    return out;
+  }
+
+  // ---------- 題目卡 ----------
+  var TYPE = { num: "計算", mcq: "選擇", tf: "觀念判斷", sim: "動手調" };
+  // opts.mode:"practice"(答完立刻解析)、"exam"(只收答案)、"review"(交卷後,opts.given 是作答)
+  function qCard(q, i, opts) {
+    var mode = opts.mode, card = h("div", { class: "vl-card vl-q", id: "q-" + q.id, "data-qid": q.id });
+    card.innerHTML = '<div class="vl-qhead"><b>第 ' + (i + 1) + ' 題</b><span class="vl-tag' + (q.type === "sim" ? " sim" : "") + '">' + TYPE[q.type] + '</span>' +
+      (opts.chTitle ? '<span class="vl-muted">' + esc(opts.chTitle) + '</span>' : "") + '</div><div class="vl-qtext">' + md(q.q, true) + "</div>";
+    if (q.type === "sim") card.appendChild(simFor(q.sim, true));
+    var body = h("div"), fb = h("div", { class: "vl-fb", role: "status", "aria-live": "polite", tabindex: "-1" });
+    card.appendChild(body); card.appendChild(fb);
+    var done = false;
+
+    function feedback(ok, givenText) {
+      fb.className = "vl-fb " + (ok ? "ok" : "bad");
+      var right = q.type === "mcq" ? q.options[q.a] : q.type === "tf" ? (q.a ? "對" : "錯") : fmt(q.answer) + " " + q.unit;
+      fb.innerHTML = '<b class="v">' + (ok ? "答對了" : (givenText == null ? "沒有作答" : "不對") + "。正解：" + esc(right)) + "</b>" + md(q.explain, true) +
+        '<span class="vl-src">出處：知識庫「' + esc(q.src.note) + "」" + esc(q.src.ref) + "</span>";
+      typeset(fb);
+    }
+    function finish(ok, givenText) {
+      done = true;
+      if (mode === "practice") { record(q, ok); feedback(ok, givenText); fb.focus({ preventScroll: true }); addRetry(); if (opts.onDone) opts.onDone(); }
+    }
+    function addRetry() {
+      var b = h("button", { type: "button", class: "vl-btn ghost vl-retry" }, "再做一次");
+      b.onclick = function () { var n = qCard(q, i, opts); card.replaceWith(n); typeset(n); };
+      fb.appendChild(b);
+    }
+
+    if (q.type === "num" || q.type === "sim") {
+      var wrap = h("div", { class: "vl-num" }), inp = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "第 " + (i + 1) + " 題答案（" + q.unit + "）" });
+      wrap.appendChild(inp); wrap.appendChild(h("span", { class: "unit" }, esc(q.unit)));
+      body.appendChild(wrap); body.appendChild(h("div", { class: "vl-hint" }, tolText(q) + "；後面可以加單位（" + q.unit + "）"));
+      if (mode === "practice") {
+        var go = h("button", { type: "button", class: "vl-btn" }, "檢查");
+        wrap.appendChild(go);
+        var check = function () {
+          if (done) return;
+          var v = parseNum(inp.value);
+          if (isNaN(v)) { fb.className = "vl-fb err"; fb.textContent = "請輸入一個數字，例如 " + fmt(q.answer > 100 ? 800 : 0.5) + "。"; return; }
+          var ok = within(v, q);
+          inp.readOnly = true; go.disabled = true; inp.classList.add(ok ? "ok" : "bad");
+          finish(ok, inp.value);
+        };
+        go.onclick = check;
+        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") check(); });
+      } else if (mode === "exam") {
+        inp.addEventListener("input", function () { opts.sheet[q.id] = inp.value; opts.onChange(); });
+      } else {
+        var g = opts.given;
+        inp.value = g == null ? "" : g; inp.readOnly = true;
+        var okR = g != null && within(parseNum(g), q);
+        inp.classList.add(okR ? "ok" : "bad");
+        feedback(okR, g);
+      }
+      return card;
+    }
+
+    // 選擇與是非
+    var box = h("div", { class: "vl-opts" + (q.type === "tf" ? " tf" : "") });
+    var keys = q.type === "tf" ? [true, false] : shuffle(q.options.map(function (_, k) { return k; }));
+    var btns = keys.map(function (k) {
+      var b = h("button", { type: "button", class: "vl-opt", "data-k": String(k) }, q.type === "tf" ? (k ? "對" : "錯") : md(q.options[k], true));
+      box.appendChild(b);
+      return b;
+    });
+    body.appendChild(box);
+    function paint(given) {
+      btns.forEach(function (b, j) {
+        var k = keys[j]; b.disabled = true;
+        if (k === q.a) b.classList.add("ok");
+        else if (k === given) b.classList.add("bad");
+      });
+    }
+    if (mode === "review") { var gv = opts.given; paint(gv); feedback(gv === q.a, gv == null ? null : ""); return card; }
+    btns.forEach(function (b, j) {
+      b.onclick = function () {
+        var k = keys[j];
+        if (mode === "exam") { btns.forEach(function (x) { x.classList.remove("sel"); x.setAttribute("aria-pressed", "false"); }); b.classList.add("sel"); b.setAttribute("aria-pressed", "true"); opts.sheet[q.id] = k; opts.onChange(); return; }
+        if (done) return;
+        paint(k); finish(k === q.a, "");
+      };
+    });
+    return card;
+  }
+
+  // ---------- 模擬 ----------
+  var sims = [];
+  function redrawSims() { sims = sims.filter(function (s) { return document.body.contains(s.el); }); sims.forEach(function (s) { s.draw(); }); }
+  window.addEventListener("resize", redrawSims);
+  function simFor(cfg, inQuestion) {
+    if (cfg.kind === "units") return simUnits(cfg);
+    if (cfg.kind === "free") return simFree(cfg, inQuestion);
+    if (cfg.kind === "calc") return simCalc(cfg, inQuestion);
+    if (cfg.kind === "embed") return simEmbed(cfg);
+    return simSine(cfg, inQuestion);
+  }
+
+  // 現有的 vib_sims 分頁(同網站,量得到高度):整頁內嵌,高度跟著內容
+  function simEmbed(cfg) {
+    var box = h("div", { class: "vl-sim vl-embed" });
+    var fr = h("iframe", { src: "../embeds/vib_sims/index.html#" + cfg.tab, title: cfg.title || "互動模擬", loading: "lazy" });
+    fr.style.cssText = "width:100%;border:0;border-radius:8px;height:720px;display:block;background:var(--surface)";
+    function fit() { try { var d = fr.contentDocument; if (d && d.body) fr.style.height = Math.max(300, d.documentElement.scrollHeight) + "px"; } catch (e) { /* 不同網域:維持預設高度 */ } }
+    fr.addEventListener("load", function () { fit(); try { new ResizeObserver(fit).observe(fr.contentDocument.body); } catch (e) { /* 舊瀏覽器 */ } });
+    box.appendChild(fr);
+    box.appendChild(h("div", { class: "cap" }, esc(cfg.cap || "課程網站的互動模擬；也可以") + ' <a href="../embeds/vib_sims/index.html#' + esc(cfg.tab) + '" target="_blank" rel="noopener">開新視窗</a>。'));
+    var o = { el: box, draw: fit }; sims.push(o);
+    return box;
+  }
+
+  // 通用計算器:題目資料給輸入(滑桿)和輸出(用輸入算的式子),給第 8、12–16 週這類「改數字看結果」的概念
+  // cfg.inputs:[{k, label, unit, min, max, step, val}];cfg.outputs:[{label, unit, expr, digits, hideInQuestion}]
+  function simCalc(cfg, inQuestion) {
+    var box = h("div", { class: "vl-sim" }), ctr = h("div", { class: "vl-ctrls" }), rd = h("div", { class: "vl-read", "aria-live": "polite" }), sl = {}, init = cfg.init || {};
+    cfg.inputs.forEach(function (it) {
+      var s = slider(it.label, it.k, it.min, it.max, it.step, it.k in init ? init[it.k] : it.val, function (v) { return fmt(v) + (it.unit ? " " + it.unit : ""); });
+      sl[it.k] = s; ctr.appendChild(s.el); s.input.addEventListener("input", draw);
+    });
+    var names = cfg.inputs.map(function (it) { return it.k; });
+    var fns = cfg.outputs.map(function (o) { return new Function(names.join(","), "with (Math) { return (" + o.expr + "); }"); });
+    box.appendChild(ctr); box.appendChild(rd);
+    if (cfg.cap) box.appendChild(h("div", { class: "cap" }, md(cfg.cap, true)));
+    function draw() {
+      var args = names.map(function (k) { return sl[k].get(); });
+      rd.innerHTML = cfg.outputs.map(function (o, j) {
+        if (inQuestion && o.hideInQuestion) return "";
+        var v = fns[j].apply(null, args);
+        var txt = typeof v === "string" ? v : !isFinite(v) ? "—" : (o.digits != null ? (+v).toFixed(o.digits) : fmt(v));
+        return "<div>" + esc(o.label) + "<b>" + esc(txt + (o.unit ? " " + o.unit : "")) + "</b></div>";
+      }).join("");
+    }
+    draw();
+    var o = { el: box, draw: draw }; sims.push(o);
+    return box;
+  }
+
+  // 有阻尼自由振動:x(t) = X e^{-ζωn t} cos(ωd t),虛線是包絡線
+  function simFree(cfg, inQuestion) {
+    var init = cfg.init || {}, box = h("div", { class: "vl-sim" }), cv = h("canvas", { role: "img", "aria-label": "自由振動波形" });
+    box.appendChild(cv);
+    var ctr = h("div", { class: "vl-ctrls" }), sl = {};
+    [["質量 m", "m", 1, 50, 1, 10, function (v) { return v + " kg"; }], ["剛性 k", "k", 1, 1000, 1, 400, function (v) { return v + " kN/m"; }], ["阻尼比 ζ", "z", 0, 0.5, 0.01, 0.05, function (v) { return v.toFixed(2); }]]
+      .forEach(function (c) { var s = slider(c[0], c[1], c[2], c[3], c[4], c[1] in init ? init[c[1]] : c[5], c[6]); sl[c[1]] = s; ctr.appendChild(s.el); s.input.addEventListener("input", draw); });
+    box.appendChild(ctr);
+    var rd = h("div", { class: "vl-read", "aria-live": "polite" });
+    box.appendChild(rd);
+    box.appendChild(h("div", { class: "cap" }, "初始位移 1 mm、初速 0 放手。實線是 x(t)，虛線是包絡線 e^(−ζωₙt)；ζ = 0 時振幅不會衰減。"));
+    function draw() {
+      var m = sl.m.get(), k = sl.k.get() * 1e3, z = sl.z.get(), wn = Math.sqrt(k / m), fn = wn / (2 * Math.PI), wd = wn * Math.sqrt(1 - z * z), fd = wd / (2 * Math.PI);
+      var t1 = 6 / fn, hide = inQuestion ? (cfg.hide || []) : [];
+      var dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 220;
+      cv.width = W * dpr; cv.height = H * dpr;
+      var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      var L = 42, R = 10, Tp = 12, B = 26, pw = W - L - R, ph = H - Tp - B, X = function (t) { return L + t / t1 * pw; }, Y = function (y) { return Tp + ph / 2 - y / 1.15 * ph / 2; };
+      g.strokeStyle = css("--line-2"); g.fillStyle = css("--muted"); g.font = "11px system-ui,sans-serif"; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.moveTo(L, Tp); g.lineTo(L, Tp + ph); g.stroke();
+      g.textAlign = "right"; g.textBaseline = "middle"; [1, 0, -1].forEach(function (v) { g.fillText(String(v), L - 5, Y(v)); }); g.textBaseline = "alphabetic";
+      g.textAlign = "center"; for (var j = 0; j <= 6; j++) g.fillText((1e3 * j / fn).toFixed(t1 * 1e3 / 6 < 10 ? 1 : 0), X(j / fn), H - B + 14);
+      g.textAlign = "right"; g.fillText("t (ms)，x (mm)", W - R, H - 3);
+      g.save(); g.setLineDash([5, 4]); g.strokeStyle = css("--bad");
+      [1, -1].forEach(function (sg) { g.beginPath(); for (var i = 0; i <= 300; i++) { var t = i / 300 * t1, y = sg * Math.exp(-z * wn * t); i ? g.lineTo(X(t), Y(y)) : g.moveTo(X(t), Y(y)); } g.stroke(); });
+      g.restore();
+      g.strokeStyle = css("--accent"); g.lineWidth = 2.2; g.beginPath();
+      var n = Math.max(600, pw * 2), ph0 = Math.atan2(z, Math.sqrt(1 - z * z));
+      for (var i2 = 0; i2 <= n; i2++) { var t = i2 / n * t1, y = Math.exp(-z * wn * t) * Math.cos(wd * t - ph0) / Math.cos(ph0); i2 ? g.lineTo(X(t), Y(y)) : g.moveTo(X(t), Y(y)); }
+      g.stroke();
+      var reads = [["ωₙ = √(k/m)", wn.toFixed(1) + " rad/s", "wn"], ["fₙ", fn.toFixed(2) + " Hz", "fn"], ["ω_d = ωₙ√(1−ζ²)", wd.toFixed(1) + " rad/s", "wd"], ["f_d", fd.toFixed(2) + " Hz", "fd"],
+        ["對數衰減率 δ", z > 0 ? (2 * Math.PI * z / Math.sqrt(1 - z * z)).toFixed(3) : "0", "delta"], ["一週期後振幅比", Math.exp(-2 * Math.PI * z / Math.sqrt(1 - z * z)).toFixed(3), "ratio"]];
+      rd.innerHTML = reads.filter(function (r) { return hide.indexOf(r[2]) < 0; }).map(function (r) { return "<div>" + esc(r[0]) + "<b>" + esc(r[1]) + "</b></div>"; }).join("");
+    }
+    var o = { el: box, draw: draw }; sims.push(o);
+    requestAnimationFrame(draw);
+    if (window.ResizeObserver) new ResizeObserver(function () { draw(); }).observe(cv);
+    return box;
+  }
+
+  function slider(label, id, min, max, step, val, show) {
+    var w = h("label", { class: "vl-ctrl" });
+    w.innerHTML = "<span>" + label + "</span><output></output>";
+    var r = h("input", { type: "range", min: min, max: max, step: step, value: val, "data-k": id });
+    w.appendChild(r);
+    var o = w.querySelector("output");
+    function upd() { o.textContent = show(+r.value); r.style.setProperty("--p", ((r.value - min) / (max - min) * 100) + "%"); }
+    r.addEventListener("input", upd); upd();
+    return { el: w, input: r, get: function () { return +r.value; } };
+  }
+
+  var MODES = {
+    basic: { cap: "改振幅、頻率、相位，看波形怎麼變；時間軸固定 0–50 ms，頻率越高、同樣時間內的週期越多。",
+      ctrls: [["振幅 A", "A", 0.2, 2, 0.1, 1, function (v) { return v.toFixed(1); }], ["頻率 f", "f", 10, 200, 10, 50, function (v) { return v + " Hz"; }], ["相位 φ", "ph", -180, 180, 15, 0, function (v) { return v + "°"; }]] },
+    amp: { cap: "主成分 50 Hz；加上 3 次諧波後，紅點線（峰值）和藍虛線（RMS）的比值就不再是 1.414。",
+      ctrls: [["主成分振幅", "A", 0.5, 3, 0.5, 3, function (v) { return v.toFixed(1); }], ["3 次諧波振幅", "a3", 0, 2, 0.25, 0, function (v) { return v.toFixed(2); }]] },
+    freq: { cap: "兩個頻率相加；灰色直線是合成週期（兩個頻率最大公因數的倒數）。把第二個振幅調成 0 只剩單一頻率。",
+      ctrls: [["頻率 f₁", "f", 10, 200, 10, 100, function (v) { return v + " Hz"; }], ["頻率 f₂", "f2", 10, 500, 10, 300, function (v) { return v + " Hz"; }], ["f₂ 的振幅", "a2", 0, 1, 0.25, 0.5, function (v) { return v.toFixed(2); }]] },
+    kin: { cap: "位移 x、速度 v、加速度 a 各自除以自己的峰值畫在一起，看相位：v 比 x 領先 90°，a 比 x 領先 180°（反相）。峰值讀數看下面的格子。",
+      ctrls: [["位移峰值 X", "X", 0.01, 1, 0.01, 0.1, function (v) { return v.toFixed(2) + " mm"; }], ["頻率 f", "f", 10, 500, 10, 100, function (v) { return v + " Hz"; }]] },
+    phase: { cap: "A、B 同頻率；B 比 A 晚 Δt 才到波峰。虛線標出兩個波峰。",
+      ctrls: [["頻率 f", "f", 10, 200, 10, 200, function (v) { return v + " Hz"; }], ["B 的延遲 Δt", "dt", 0, 10, 0.025, 0.625, function (v) { return v.toFixed(3) + " ms"; }]] }
+  };
+
+  function simSine(cfg, inQuestion) {
+    var M = MODES[cfg.mode] || MODES.basic, init = cfg.init || {};
+    var box = h("div", { class: "vl-sim" }), cv = h("canvas", { role: "img", "aria-label": "波形圖" });
+    box.appendChild(cv);
+    var ctr = h("div", { class: "vl-ctrls" }), S2 = {};
+    M.ctrls.forEach(function (c) { var s = slider(c[0], c[1], c[2], c[3], c[4], c[1] in init ? init[c[1]] : c[5], c[6]); S2[c[1]] = s; ctr.appendChild(s.el); s.input.addEventListener("input", draw); });
+    box.appendChild(ctr);
+    var rd = h("div", { class: "vl-read", "aria-live": "polite" });
+    box.appendChild(rd); box.appendChild(h("div", { class: "cap" }, M.cap));
+    function val(k, d) { return S2[k] ? S2[k].get() : d; }
+    function gcd(a, b) { a = Math.round(a); b = Math.round(b); while (b) { var t = a % b; a = b; b = t; } return a; }
+
+    function draw() {
+      var dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 220;
+      cv.width = W * dpr; cv.height = H * dpr;
+      var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      var cA = css("--accent"), cB = css("--bad"), cG = css("--line-2"), cT = css("--muted"), cOk = css("--ok");
+      var mode = cfg.mode || "basic", f = val("f", 50), T = 1 / f, t1, ymax, waves = [], reads = [];
+      if (mode === "basic") {
+        var A = val("A", 1), ph = val("ph", 0) * Math.PI / 180;
+        t1 = 0.05; ymax = 2.2;
+        waves.push({ c: cA, fn: function (t) { return A * Math.sin(2 * Math.PI * f * t + ph); }, name: "x(t)" });
+        reads = [["週期 T", (1e3 * T).toFixed(2) + " ms", "T"], ["角頻率 ω", (2 * Math.PI * f).toFixed(1) + " rad/s", "w"], ["x(0) = A sin φ", (A * Math.sin(ph)).toFixed(3), "x0"]];
+      } else if (mode === "amp") {
+        f = 50; T = 0.02; t1 = 0.04;
+        var A1 = val("A", 3), a3 = val("a3", 0), x = function (t) { return A1 * Math.sin(2 * Math.PI * f * t) + a3 * Math.sin(6 * Math.PI * f * t); };
+        var N = 4000, s2 = 0, pk = 0, mn = 0;
+        for (var i = 0; i < N; i++) { var v = x(i * T / N); s2 += v * v; pk = Math.max(pk, Math.abs(v)); mn = Math.min(mn, v); }
+        var rms = Math.sqrt(s2 / N), mx = 0; for (i = 0; i < N; i++) mx = Math.max(mx, x(i * T / N));
+        ymax = Math.max(1, A1 + a3) * 1.15;
+        waves.push({ c: cA, fn: x, name: "x(t)" });
+        var hidK = function (k) { return inQuestion && (cfg.hide || []).indexOf(k) >= 0; };   // 題目藏了讀數,圖上的線也不標數字
+        waves.lines = [{ y: pk, c: cB, dash: [2, 3], label: hidK("pk") ? "峰值" : "峰值 " + pk.toFixed(3) }, { y: -pk, c: cB, dash: [2, 3] }, { y: rms, c: css("--accent-ink"), dash: [7, 4], label: hidK("rms") ? "RMS" : "RMS " + rms.toFixed(3) }];
+        reads = [["峰值", pk.toFixed(3), "pk"], ["峰對峰值", (mx - mn).toFixed(3), "pp"], ["RMS", rms.toFixed(3), "rms"], ["峰值因子 CF", (pk / rms).toFixed(3), "cf"]];
+      } else if (mode === "kin") {
+        var Xp = val("X", 0.1), w = 2 * Math.PI * f, hideK = inQuestion ? (cfg.hide || []) : [];
+        t1 = 2 / f; ymax = 1.3;
+        waves.push({ c: cA, fn: function (t) { return Math.sin(w * t); }, name: "x" });
+        waves.push({ c: cOk, fn: function (t) { return Math.cos(w * t); }, name: "v", dash: [7, 4] });
+        waves.push({ c: cB, fn: function (t) { return -Math.sin(w * t); }, name: "a", dash: [2, 3] });
+        waves.legend = [["— x 位移", cA], ["‐‐ v 速度", cOk], ["·· a 加速度", cB]];
+        reads = [["位移峰值 X", Xp.toFixed(2) + " mm", "x"], ["速度峰值 ωX", (w * Xp).toFixed(1) + " mm/s", "v"], ["加速度峰值 ω²X", (w * w * Xp / 1e3).toFixed(2) + " m/s²", "a"], ["加速度峰值（g）", (w * w * Xp / 1e3 / 9.80665).toFixed(3) + " g", "g"]]
+          .filter(function (r) { return hideK.indexOf(r[2]) < 0; });
+      } else if (mode === "freq") {
+        var f2 = val("f2", 300), a2 = val("a2", 0.5), G = a2 > 0 ? gcd(f, f2) : f;
+        t1 = 0.04; ymax = 1 + a2 + 0.2;
+        waves.push({ c: cA, fn: function (t) { return Math.sin(2 * Math.PI * f * t) + a2 * Math.sin(2 * Math.PI * f2 * t); }, name: "x(t)" });
+        waves.marks = []; for (var k = 1; k * (1 / G) < t1 + 1e-9; k++) waves.marks.push(k / G);
+        reads = [["T₁ = 1/f₁", (1e3 / f).toFixed(3) + " ms", "T1"], ["T₂ = 1/f₂", a2 > 0 ? (1e3 / f2).toFixed(3) + " ms" : "—", "T2"], ["合成週期", (1e3 / G).toFixed(3) + " ms", "Tc"]];
+      } else {
+        var dt = val("dt", 0) / 1e3;
+        t1 = Math.max(2 * T, dt + T); ymax = 1.3;
+        waves.push({ c: cA, fn: function (t) { return Math.sin(2 * Math.PI * f * t); }, name: "A" });
+        waves.push({ c: cB, fn: function (t) { return Math.sin(2 * Math.PI * f * (t - dt)); }, name: "B", dash: [6, 4] });
+        waves.peaks = [T / 4, T / 4 + dt];
+        var dphi = 360 * f * dt;
+        reads = [["週期 T", (1e3 * T).toFixed(3) + " ms"], ["延遲 Δt", (dt * 1e3).toFixed(3) + " ms"]];
+        if (!(cfg.hide || (inQuestion ? ["dphi"] : [])).includes("dphi")) reads.push(["相位差 360·f·Δt", dphi.toFixed(1) + "°" + (dphi >= 360 ? "（等同 " + (dphi % 360).toFixed(1) + "°）" : "")]);
+      }
+      // 座標
+      var L = 42, R = 10, Tp = 12, B = 26, pw = W - L - R, ph2 = H - Tp - B;
+      var X = function (t) { return L + t / t1 * pw; }, Y = function (y) { return Tp + ph2 / 2 - y / ymax * ph2 / 2; };
+      g.font = "11px system-ui,sans-serif"; g.fillStyle = cT; g.strokeStyle = cG; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.moveTo(L, Tp); g.lineTo(L, Tp + ph2); g.stroke();
+      var step = t1 * 1e3 > 30 ? 10 : t1 * 1e3 > 12 ? 5 : t1 * 1e3 > 6 ? 2 : t1 * 1e3 > 2.5 ? 1 : 0.5;
+      g.textAlign = "center";
+      for (var ms = 0; ms <= t1 * 1e3 + 1e-9; ms += step) { var xx = X(ms / 1e3); g.beginPath(); g.moveTo(xx, Y(0) - 3); g.lineTo(xx, Y(0) + 3); g.stroke(); g.fillText(String(+ms.toFixed(2)), xx, H - B + 14); }
+      g.textAlign = "right"; g.fillText("t (ms)", W - R, H - 3);
+      g.textAlign = "right"; g.textBaseline = "middle";
+      var yt = [0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5].filter(function (v) { return v <= ymax * 0.92; }).pop() || ymax * 0.8;
+      [yt, 0, -yt].forEach(function (yv) { g.fillText((+yv.toFixed(2)).toString(), L - 5, Y(yv)); });
+      g.textBaseline = "alphabetic";
+      if (waves.marks) { g.save(); g.strokeStyle = cG; g.setLineDash([3, 3]); waves.marks.forEach(function (tm) { g.beginPath(); g.moveTo(X(tm), Tp); g.lineTo(X(tm), Tp + ph2); g.stroke(); }); g.restore(); }
+      (waves.lines || []).forEach(function (ln) {
+        g.save(); g.strokeStyle = ln.c; g.setLineDash(ln.dash); g.beginPath(); g.moveTo(L, Y(ln.y)); g.lineTo(L + pw, Y(ln.y)); g.stroke(); g.restore();
+        if (ln.label) { g.fillStyle = ln.c; g.textAlign = "right"; g.fillText(ln.label, L + pw - 4, Y(ln.y) - 4); }
+      });
+      waves.forEach(function (w) {
+        g.save(); g.strokeStyle = w.c; g.lineWidth = 2.2; if (w.dash) g.setLineDash(w.dash);
+        g.beginPath(); var n = Math.max(400, pw * 2);
+        for (var j = 0; j <= n; j++) { var t = j / n * t1, px = X(t), py = Y(w.fn(t)); if (j) g.lineTo(px, py); else g.moveTo(px, py); }
+        g.stroke(); g.restore();
+      });
+      if (waves.peaks) {
+        g.save(); g.setLineDash([3, 3]);
+        waves.peaks.forEach(function (tp, j) { g.strokeStyle = j ? cB : cA; g.beginPath(); g.moveTo(X(tp), Y(1)); g.lineTo(X(tp), Y(0)); g.stroke(); });
+        g.restore();
+        if (waves.peaks[1] - waves.peaks[0] > 0) {
+          var y0 = Y(1) - 6; g.strokeStyle = cOk; g.fillStyle = cOk; g.lineWidth = 1.6;
+          g.beginPath(); g.moveTo(X(waves.peaks[0]), y0); g.lineTo(X(waves.peaks[1]), y0); g.stroke();
+          g.textAlign = "center"; g.fillText("Δt", (X(waves.peaks[0]) + X(waves.peaks[1])) / 2, y0 - 4);
+        }
+        // 圖例
+        g.textAlign = "left"; g.font = "12px system-ui,sans-serif";
+        g.fillStyle = cA; g.fillText("— A", L + 6, Tp + ph2 - 4); g.fillStyle = cB; g.fillText("‐‐ B（延遲 Δt）", L + 44, Tp + ph2 - 4);
+      }
+      if (waves.legend) { g.font = "12px system-ui,sans-serif"; g.textAlign = "left"; var lx = L + 6; waves.legend.forEach(function (lg) { g.fillStyle = lg[1]; g.fillText(lg[0], lx, Tp + ph2 - 4); lx += g.measureText(lg[0]).width + 12; }); }
+      if (inQuestion && cfg.hide) reads = reads.filter(function (r) { return cfg.hide.indexOf(r[2]) < 0; });   // 題目裡藏答案讀數(各模式的鍵見 README)
+      rd.innerHTML = reads.map(function (r) { return "<div>" + esc(r[0]) + "<b>" + esc(r[1]) + "</b></div>"; }).join("");
+    }
+    var o = { el: box, draw: draw };
+    sims.push(o);
+    requestAnimationFrame(draw);
+    if (window.ResizeObserver) new ResizeObserver(function () { draw(); }).observe(cv);
+    return box;
+  }
+
+  function simUnits() {
+    var box = h("div", { class: "vl-sim" });
+    box.innerHTML = '<div class="vl-conv">' +
+      '<label>主軸轉速（RPM）<input data-u="rpm" inputmode="decimal" value="12000"></label>' +
+      '<label>轉頻（Hz）<input data-u="hz" inputmode="decimal"></label>' +
+      '<label>角速度（rad/s）<input data-u="rad" inputmode="decimal"></label>' +
+      '<label>刀刃數 z<input data-u="z" inputmode="numeric" value="4"></label></div>' +
+      '<canvas role="img" aria-label="轉頻倍數與刀齒通過頻率的位置" style="height:150px;margin-top:10px"></canvas><div class="vl-read" aria-live="polite"></div>' +
+      '<div class="cap">改任何一格，其他格跟著換算。藍線是轉頻的整數倍（1×、2×…），紅線是刀齒通過頻率 TPF 和它的 2、3 次諧波；線的位置由公式算出，線高沒有意義。</div>';
+    var inp = {}; box.querySelectorAll("input").forEach(function (e) { inp[e.dataset.u] = e; });
+    var cv = box.querySelector("canvas"), rd = box.querySelector(".vl-read"), f1 = 200;
+    function fromKey(k) {
+      var v = parseNum(inp[k].value);
+      if (!(v > 0)) return;
+      f1 = k === "rpm" ? v / 60 : k === "hz" ? v : v / (2 * Math.PI);
+      if (k !== "rpm") inp.rpm.value = fmt(f1 * 60);
+      if (k !== "hz") inp.hz.value = fmt(f1);
+      if (k !== "rad") inp.rad.value = fmt(2 * Math.PI * f1);
+      draw();
+    }
+    function z() { var v = Math.round(parseNum(inp.z.value)); return v >= 1 && v <= 12 ? v : 4; }
+    function draw() {
+      var Z = z(), tpf = Z * f1, fmax = tpf * 3.4;
+      rd.innerHTML = [["1× 週期", fmt(1e3 / f1) + " ms"], ["TPF = z·f₁", fmt(tpf) + " Hz"], ["2×、3× TPF", fmt(2 * tpf) + "、" + fmt(3 * tpf) + " Hz"], ["相鄰刀刃間隔", fmt(1e3 / tpf) + " ms"]]
+        .map(function (r) { return "<div>" + r[0] + "<b>" + r[1] + "</b></div>"; }).join("");
+      var dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 150;
+      cv.width = W * dpr; cv.height = H * dpr;
+      var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      var L = 12, R = 12, B = 24, X = function (f) { return L + f / fmax * (W - L - R); };
+      g.strokeStyle = css("--line-2"); g.beginPath(); g.moveTo(L, H - B); g.lineTo(W - R, H - B); g.stroke();
+      g.font = "11px system-ui,sans-serif"; g.fillStyle = css("--muted"); g.textAlign = "center";
+      var nx = Math.floor(fmax / f1);
+      for (var k = 1; k <= nx; k++) { g.strokeStyle = css("--accent"); g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(k * f1), H - B); g.lineTo(X(k * f1), H - B - 50); g.stroke(); }
+      for (k = 1; k <= 3; k++) {
+        var x = X(k * tpf); g.strokeStyle = css("--bad"); g.lineWidth = 3; g.beginPath(); g.moveTo(x, H - B); g.lineTo(x, 18); g.stroke();
+        g.fillStyle = css("--bad"); g.fillText((k === 1 ? "TPF " : k + "×TPF ") + fmt(k * tpf), Math.min(Math.max(x, 40), W - 50), 13);
+      }
+      g.fillStyle = css("--muted"); g.textAlign = "left"; g.fillText("0", L, H - 6); g.textAlign = "right"; g.fillText(fmt(fmax) + " Hz", W - R, H - 6);
+    }
+    Object.keys(inp).forEach(function (k) { inp[k].addEventListener("input", function () { if (k === "z") draw(); else fromKey(k); }); });
+    var o = { el: box, draw: draw };
+    sims.push(o);
+    requestAnimationFrame(function () { fromKey("rpm"); });
+    return box;
+  }
+
+  // ---------- 頁面 ----------
+  function crumb(parts) { return '<p class="vl-crumb">' + parts.map(function (p) { return p[1] ? '<a href="' + p[1] + '">' + esc(p[0]) + "</a>" : esc(p[0]); }).join(" › ") + "</p>"; }
+  function lessonDone(ch, n) { return !!S.lessons[ch + "-" + n]; }
+
+  function pageHome() {
+    document.title = "振動互動學習站 · stustclass";
+    var ready = readyWeeks(), nl = 0, nd = 0;
+    // 分母用 index.js 的課數(首頁不載章資料);完成的課直接數作答紀錄
+    ready.forEach(function (w) { var n = w.lessons || 0; nl += n; for (var k = 1; k <= n; k++) if (lessonDone(w.ch, k)) nd++; });
+    var answered = Object.keys(S.q).length, wrong = Object.keys(S.wrong).length;
+    var html = '<section class="vl-hero"><h1>機械振動・互動學習</h1><p class="vl-sub" style="margin:0">照 16 週路線一章一章學：每課有圖、動手調的模擬和本節小題，章末有測驗。答錯的題目自動收進錯題本。</p>' +
+      '<div class="vl-stats"><div class="vl-stat"><b>' + nd + " / " + nl + '</b><span>完成的課</span></div><div class="vl-stat"><b>' + answered + '</b><span>做過的題</span></div><div class="vl-stat"><b>' + wrong + '</b><span>錯題本</span></div></div>' +
+      '<div class="vl-row" style="margin-top:14px">' + (S.last ? '<a class="vl-btn" href="' + esc(S.last.href) + '">接著上次：' + esc(S.last.title) + "</a>" : '<a class="vl-btn" href="#/ch/1/l/1">從第 1 週第 1 課開始</a>') +
+      '<a class="vl-btn ghost" href="../#/c/VIBRATION">回課程網站（靜態閱讀）</a></div></section>' +
+      '<h2 style="margin:22px 0 4px;font-size:18px">16 週路線</h2><p class="vl-muted" style="margin:0 0 6px">' + (ready.length === IDX.weeks.length ? "16 週全部開放，共 " + nl + " 課。" : "目前開放 " + ready.length + " 週；其他週會照同樣的格式陸續加上。") + '</p><ol class="vl-weeks">' +
+      IDX.weeks.map(function (w) {
+        // 週數已經在圓圈裡;小字改放進度
+        var done = 0; for (var k = 1; k <= (w.lessons || 0); k++) if (lessonDone(w.ch, k)) done++;
+        var inner = '<span class="wn">' + w.ch + '</span><span>' + esc(w.title) + "<small>" + (w.ready ? "完成 " + done + " / " + w.lessons + " 課" : "準備中") + "</small></span>";
+        return "<li>" + (w.ready ? '<a class="vl-week" href="#/ch/' + w.ch + '">' + inner + "</a>" : '<div class="vl-week off" aria-disabled="true">' + inner + "</div>") + "</li>";
+      }).join("") + "</ol>" +
+      '<div class="vl-card vl-muted"><b style="color:var(--text)">作答紀錄存在哪裡？</b><br>只存在這台裝置的瀏覽器（localStorage），不會上傳，也沒有帳號。換手機或清除瀏覽資料後會重新開始。' +
+      '<div style="margin-top:8px"><button type="button" class="vl-btn ghost" id="vl-reset">清除我的作答紀錄</button></div></div>';
+    main.innerHTML = html;
+    document.getElementById("vl-reset").onclick = function () { if (confirm("確定清除這台裝置上的所有作答紀錄？")) { S = blank(); save(); pageHome(); } };
+  }
+
+  function pageChapter(c) {
+    document.title = "第 " + c.ch + " 週 " + c.title + " · 振動互動學習站";
+    var done = c.lessons.filter(function (l) { return lessonDone(c.ch, l.n); }).length;
+    var lastExam = S.exams.filter(function (e) { return e.ch === c.ch; }).slice(-1)[0];
+    main.innerHTML = crumb([["首頁", "#/"], [c.week]]) + '<h1 class="vl-h1">' + esc(c.week + "：" + c.title) + "</h1>" +
+      '<div class="vl-sub vl-md">' + md(c.goal, true) + "</div>" +
+      '<div class="vl-muted">完成 ' + done + " / " + c.lessons.length + ' 課</div><div class="vl-bar-prog"><i style="width:' + Math.round(done / c.lessons.length * 100) + '%"></i></div>' +
+      '<div class="vl-card" style="padding:4px 0"><ol class="vl-lessons">' + c.lessons.map(function (l) {
+        var nq = c.questions.filter(function (q) { return q.lesson === l.n; }).length;
+        return '<li class="' + (lessonDone(c.ch, l.n) ? "done" : "") + '"><a href="#/ch/' + c.ch + "/l/" + l.n + '"><span class="ln">' + l.n + '</span><span class="lt">' + esc(l.title) +
+          "<small>" + (lessonDone(c.ch, l.n) ? "已完成・" : "") + "現象 → 看圖 → 動手調 → 白話 → 公式 → 常見錯誤" + (nq ? "・本節 " + nq + " 題" : "") + "</small></span></a></li>";
+      }).join("") + "</ol></div>" +
+      '<div class="vl-modes"><a class="vl-mode" href="#/ch/' + c.ch + '/quiz"><b>小測驗（' + c.questions.length + ' 題）</b><span>一題一題做，答完立刻看解析；錯的進錯題本。</span></a>' +
+      '<a class="vl-mode" href="#/ch/' + c.ch + '/exam"><b>章末測驗</b><span>全部做完再交卷，交卷後才看分數和解析。' + (lastExam ? "上次 " + lastExam.score + " / " + lastExam.total + " 分。" : "") + "</span></a></div>" +
+      (c.static ? '<p class="vl-muted" style="margin-top:14px">課程網站對照：<a href="' + esc(c.static) + '">' + esc(c.staticTitle || "振動課") + "</a>（講義、例題與完整筆記）</p>" : "");
+    typeset(main);
+  }
+
+  var SECS = [["s1", "現象", "1"], ["s2", "看圖", "2"], ["sim", "動手調"], ["s3", "白話", "3"], ["s4", "公式", "4"], ["s11", "常見錯誤", "11"], ["qs", "本節小題"]];
+  function pageLesson(c, n) {
+    var l = c.lessons.filter(function (x) { return x.n === n; })[0];
+    if (!l) return pageChapter(c);
+    document.title = l.title + " · 第 " + c.ch + " 週 · 振動互動學習站";
+    S.last = { href: "#/ch/" + c.ch + "/l/" + n, title: "第 " + c.ch + " 週第 " + n + " 課 " + l.title }; save();
+    var qs = c.questions.filter(function (q) { return q.lesson === n; });
+    var more = function (k, title) { return l.sec[k] ? '<details class="vl-more"><summary>' + title + '</summary><div class="vl-md">' + md(l.sec[k]) + "</div></details>" : ""; };
+    var html = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["第 " + n + " 課"]]) + '<h1 class="vl-h1">' + n + ". " + esc(l.title) + "</h1>" +
+      (l.goal ? '<div class="vl-card vl-md"><b>學完這課你會</b>' + md(l.goal) + "</div>" : "") +
+      '<nav class="vl-steps" aria-label="本課段落">' + SECS.filter(function (s) { return s[0] !== "qs" || qs.length; }).map(function (s, j) { return '<a href="#' + s[0] + '" data-jump="' + s[0] + '">' + (j + 1) + " " + s[1] + "</a>"; }).join("") + "</nav>";
+    var j = 0;
+    SECS.forEach(function (s) {
+      if (s[0] === "qs" && !qs.length) return;
+      j++;
+      var inner = s[2] ? md(l.sec[s[2]]) : "";
+      if (s[0] === "s4") inner += more("5", "符號與單位") + more("6", "逐步推導") + more("8", "計算範例");
+      if (s[0] === "s11") inner += more("7", "成立條件與限制");
+      html += '<section class="vl-card vl-sec" id="' + s[0] + '"><h2><span class="sn">' + j + "</span>" + s[1] + '</h2><div class="vl-md">' + inner + "</div></section>";
+    });
+    html += more("14", "參考資料（知識庫筆記「" + esc(l.noteName) + "」第 14 節）");
+    var next = c.lessons.filter(function (x) { return x.n === n + 1; })[0];
+    html += '<div class="vl-done"><button type="button" class="vl-btn" id="vl-finish">' + (lessonDone(c.ch, n) ? "已完成，下一步" : "完成這一課") + "</button>" +
+      '<p class="vl-muted">' + (next ? "下一課：" + esc(next.title) : "這是本週最後一課，接著做小測驗。") + "</p></div>";
+    main.innerHTML = html;
+    main.querySelector("#sim .vl-md").appendChild(simFor(l.sim || { kind: "sine", mode: "basic" }));
+    var qbox = main.querySelector("#qs .vl-md");
+    if (qbox) qs.forEach(function (q, k) { qbox.appendChild(qCard(q, k, { mode: "practice" })); });
+    main.querySelectorAll("[data-jump]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); var t = document.getElementById(a.dataset.jump); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
+    document.getElementById("vl-finish").onclick = function () { S.lessons[c.ch + "-" + n] = 1; save(); location.hash = next ? "#/ch/" + c.ch + "/l/" + (n + 1) : "#/ch/" + c.ch + "/quiz"; };
+    typeset(main);
+  }
+
+  function pageQuiz(c) {
+    document.title = "小測驗 · 第 " + c.ch + " 週 · 振動互動學習站";
+    main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["小測驗"]]) + '<h1 class="vl-h1">小測驗：' + esc(c.title) + "</h1>" +
+      '<p class="vl-sub">共 ' + c.questions.length + ' 題。每題答完立刻看對錯和解析；答錯的題會進錯題本，之後答對就移出。</p><div id="vl-qs"></div>' +
+      '<div class="vl-done"><a class="vl-btn" href="#/ch/' + c.ch + '/exam">做章末測驗</a></div>';
+    var box = document.getElementById("vl-qs");
+    c.questions.forEach(function (q, i) { box.appendChild(qCard(q, i, { mode: "practice" })); });
+    typeset(main);
+  }
+
+  function pageExam(c) {
+    document.title = "章末測驗 · 第 " + c.ch + " 週 · 振動互動學習站";
+    var order = shuffle(c.questions), sheet = {};
+    main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["章末測驗"]]) + '<h1 class="vl-h1">章末測驗：' + esc(c.title) + "</h1>" +
+      '<p class="vl-sub">題目順序每次重排。全部做完按「交卷」才會看到分數和解析，中途不提示對錯。</p>' +
+      '<div class="vl-examhead"><span id="vl-prog" aria-live="polite"></span><button type="button" class="vl-btn" id="vl-submit">交卷</button></div><div id="vl-qs"></div>';
+    var box = document.getElementById("vl-qs"), prog = document.getElementById("vl-prog");
+    function upd() { var n = order.filter(function (q) { var v = sheet[q.id]; return v !== undefined && v !== ""; }).length; prog.textContent = "已作答 " + n + " / " + order.length; }
+    order.forEach(function (q, i) { box.appendChild(qCard(q, i, { mode: "exam", sheet: sheet, onChange: upd })); });
+    upd();
+    document.getElementById("vl-submit").onclick = function () {
+      var left = order.filter(function (q) { var v = sheet[q.id]; return v === undefined || v === ""; }).length;
+      if (left && !confirm("還有 " + left + " 題沒作答，確定交卷？")) return;
+      var res = order.map(function (q) {
+        var g = sheet[q.id], ok = g !== undefined && g !== "" && (q.type === "num" || q.type === "sim" ? within(parseNum(g), q) : g === q.a);
+        record(q, ok);
+        return { q: q, g: g, ok: ok };
+      });
+      var score = res.filter(function (r) { return r.ok; }).length;
+      S.exams.push({ ch: c.ch, score: score, total: order.length, at: Date.now() }); save();
+      main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["章末測驗結果"]]) + '<h1 class="vl-h1">章末測驗結果</h1>' +
+        '<div class="vl-card"><div class="vl-score">' + score + " / " + order.length + "</div>" +
+        '<p class="vl-sub" style="margin:6px 0 0">' + (score === order.length ? "全對。" : "答錯的 " + (order.length - score) + " 題已放進錯題本。") + "點題號跳到該題的解析。</p>" +
+        '<nav class="vl-qnav" aria-label="題號">' + res.map(function (r, i) { return '<a href="#q-' + r.q.id + '" data-jump="q-' + r.q.id + '" class="' + (r.ok ? "ok" : "bad") + '" aria-label="第 ' + (i + 1) + " 題" + (r.ok ? "對" : "錯") + '">' + (i + 1) + "</a>"; }).join("") + "</nav>" +
+        '<div class="vl-row" style="margin-top:12px"><a class="vl-btn" href="#/wrong">看錯題本</a><button type="button" class="vl-btn ghost" id="vl-again">再考一次</button></div></div><div id="vl-qs"></div>';
+      var b2 = document.getElementById("vl-qs");
+      res.forEach(function (r, i) { b2.appendChild(qCard(r.q, i, { mode: "review", given: r.g === "" ? undefined : r.g })); });
+      main.querySelectorAll("[data-jump]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); document.getElementById(a.dataset.jump).scrollIntoView({ behavior: "smooth", block: "start" }); }; });
+      document.getElementById("vl-again").onclick = function () { pageExam(c); window.scrollTo(0, 0); };
+      window.scrollTo(0, 0);
+      typeset(main);
+    };
+    typeset(main);
+  }
+
+  function pageWrong() {
+    document.title = "錯題本 · 振動互動學習站";
+    var list = allQuestions().filter(function (x) { return S.wrong[x.q.id]; });
+    main.innerHTML = crumb([["首頁", "#/"], ["錯題本"]]) + '<h1 class="vl-h1">錯題本</h1>' +
+      '<p class="vl-sub">' + (list.length ? "共 " + list.length + " 題。再做一次，答對就移出錯題本。" : "目前沒有錯題。小測驗或章末測驗答錯的題會出現在這裡。") + '</p><div id="vl-qs"></div>';
+    var box = document.getElementById("vl-qs");
+    list.forEach(function (x, i) { box.appendChild(qCard(x.q, i, { mode: "practice", chTitle: x.ch.week + " " + x.ch.title })); });
+    typeset(main);
+  }
+
+  // ---------- 路由 ----------
+  function route() {
+    var hs = location.hash;
+    if (hs && hs.indexOf("#/") !== 0) return;          // 頁內錨點(#q-…、#s1)不換頁
+    var p = hs.slice(2).split("/").filter(Boolean);
+    window.scrollTo(0, 0);
+    if (!p.length) { pageHome(); return done(); }
+    if (p[0] === "wrong") {
+      Promise.all(readyWeeks().map(function (w) { return ensureCh(w.ch).catch(function () {}); })).then(function () { pageWrong(); done(); });
+      return;
+    }
+    if (p[0] === "ch" && p[1]) {
+      var n = +p[1];
+      ensureCh(n).then(function (c) {
+        if (p[2] === "l") pageLesson(c, +p[3]);
+        else if (p[2] === "quiz") pageQuiz(c);
+        else if (p[2] === "exam") pageExam(c);
+        else pageChapter(c);
+        done();
+      }, function () { location.hash = "#/"; });
+      return;
+    }
+    location.hash = "#/";
+  }
+  function done() { main.focus({ preventScroll: true }); wrongBadge(); }
+
+  // ---------- 深淺色(和課程網站共用 stust_theme) ----------
+  var TH = { auto: "自動", light: "淺色", dark: "深色" }, tb = document.getElementById("vl-theme");
+  function curTheme() { try { return localStorage.getItem(TKEY) || "auto"; } catch (e) { return "auto"; } }
+  // Lucide 線條圖示(sun / moon / sun-moon),顏色跟字
+  var THI = {
+    light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    dark: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    auto: '<path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>'
+  };
+  function paintTheme() {
+    var t = TH[curTheme()] ? curTheme() : "auto";
+    tb.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px">' + THI[t] + "</svg>" + TH[t];
+    tb.setAttribute("aria-label", "深淺色：" + TH[t] + "（按一下切換）");
+  }
+  tb.onclick = function () {
+    var order = ["auto", "light", "dark"], t = order[(order.indexOf(curTheme()) + 1) % 3];
+    try { if (t === "auto") localStorage.removeItem(TKEY); else localStorage.setItem(TKEY, t); } catch (e) { /* 只是不保存 */ }
+    if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    paintTheme(); redrawSims();
+  };
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawSims);
+  paintTheme();
+
+  window.addEventListener("hashchange", route);
+  route();
+  window.__lab = { parseNum: parseNum, within: within };   // 給測試用
+})();

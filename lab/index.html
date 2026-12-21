@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>振動互動學習站 · stustclass</title>
+<meta name="description" content="機械振動 16 週互動學習：每章有教學、動手調的模擬、立即解析的小測驗與章末測驗，作答紀錄只存在自己的瀏覽器。">
+<script>try { var t = localStorage.getItem("stust_theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="lab.css">
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [["$", "$"], ["\\(", "\\)"]], displayMath: [["$$", "$$"], ["\\[", "\\]"]], processEscapes: true },
+    svg: { fontCache: "local" },
+    startup: { typeset: false }
+  };
+</script>
+<script src="../mathjax-tex-svg.js" async onerror="window.__mjErr=1;document.documentElement.classList.add('vl-mjfail')"></script>
+<script src="../marked.min.js"></script>
+<script src="data/index.js"></script>
+</head>
+<body class="lab">
+<a class="vl-skip" href="#vl-main">跳到主要內容</a>
+<header class="vl-bar">
+  <a class="vl-brand" href="#/"><span class="vl-logo" aria-hidden="true"></span><span class="vl-name">振動互動學習站</span></a>
+  <nav class="vl-nav" aria-label="主選單">
+    <a href="#/wrong" id="vl-wrong-link">錯題本<span class="vl-count" id="vl-wrong-n"></span></a>
+    <a href="../#/c/VIBRATION" class="vl-back">課程網站</a>
+    <button type="button" id="vl-theme" class="vl-theme" aria-label="切換深淺色"></button>
+  </nav>
+</header>
+<main id="vl-main" tabindex="-1"></main>
+<script src="lab.js"></script>
+</body>
+</html>

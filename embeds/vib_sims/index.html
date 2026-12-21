@@ -32,9 +32,12 @@ h3{font-size:14px;margin:10px 0 4px}
 /* 390px 手機:三個分頁平分一列、字換行,全部看得到、不用橫捲(巡檢 12-16 06:47:第三個被切成「2DO…」;要放在上面 [role=tab] 規則之後才蓋得過) */
 @media (max-width:480px){
   [role=tablist]{overflow-x:visible}
-  [role=tab]{flex:1 1 0;min-width:0;white-space:normal;justify-content:center;text-align:center;line-height:1.3;padding:6px 6px;font-size:13.5px;min-height:44px}
+  [role=tablist]{align-items:stretch}
+  /* 三個分頁一樣高:min-height 放得下兩行字(2 × 13.5 × 1.3 + 12 ≈ 47px),一行、兩行都同高,文字垂直水平置中(巡檢 12-20 06:47) */
+  [role=tab]{flex:1 1 0;align-self:stretch;min-width:0;white-space:normal;justify-content:center;text-align:center;line-height:1.3;padding:6px 6px;font-size:13.5px;min-height:48px;text-wrap:balance}
   .tabwrap::after{display:none}
-  /* 「單自由度強迫振動」在 1/3 寬會剩「動」一個字孤行:手機用短名(巡檢 12-16 22:47) */
+  /* 「單自由度強迫振動」在 1/3 寬會剩「動」一個字孤行:手機用短名(巡檢 12-16 22:47);
+     「取樣、混疊與 FFT 解析度」在 470px 寬是唯一折兩行的 → 短名「取樣與 FFT 解析度」,三個分頁行數一致(巡檢 12-20 06:47) */
   .tn-l{display:none}.tn-s{display:inline}
 }
 /* 「回課程」做成按鈕:至少 44px 高,好按(巡檢 12-15 14:47) */
@@ -43,6 +46,9 @@ h3{font-size:14px;margin:10px 0 4px}
 a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
 .grid{display:grid;gap:12px}
 @media (min-width:760px){.grid{grid-template-columns:minmax(240px,290px) 1fr}}
+/* 只有取樣分頁左欄放寬到 320px:讀數表在 276px 時「1/T」「（不對齊格點）」被折斷;
+   其他分頁維持 290px,不然 SDOF 右欄變窄、內容長到 1124px,超過桌機 iframe 的 1120px(巡檢 12-20 14:47) */
+@media (min-width:760px){#p-sampling .grid{grid-template-columns:minmax(260px,320px) 1fr}}
 .ctrl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;align-self:start}
 .sl{margin:4px 0 10px}
 .sl-h{display:flex;justify-content:space-between;gap:8px;font-size:14px}
@@ -60,7 +66,10 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 button{font:inherit;font-size:14px;padding:7px 12px;min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
 table.ro{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums;margin-top:6px}
 table.ro th{text-align:left;font-weight:500;color:var(--muted);padding:3px 4px 3px 0;vertical-align:top}
-table.ro td{text-align:right;padding:3px 0;font-weight:600}
+table.ro td{text-align:right;padding:3px 0 3px 6px;font-weight:600;white-space:nowrap}
+/* 數值格不折行;結尾的全形「）」右半格是空白,.rp 往右收半格,數值看起來靠右對齊。.nw:讀數表裡的公式片段不斷開(巡檢 12-20 14:47) */
+table.ro .rp{margin-right:-.5em}
+table.ro .nw{white-space:nowrap}
 figure{margin:0 0 10px}
 canvas{display:block;width:100%;height:200px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 canvas.sm{height:160px}
@@ -86,7 +95,7 @@ try { if (window.top !== window.self && window.parent.SITE_DATA) document.docume
 <h1>振動互動模擬（Vibration simulations）</h1>
 <div class="tabwrap" id="tabwrap"><nav role="tablist" aria-label="模擬主題" id="tablist">
 <a role="tab" id="t-sdof" href="#sdof" aria-controls="p-sdof"><span class="tn-l">單自由度強迫振動</span><span class="tn-s">SDOF 強迫振動</span></a>
-<a role="tab" id="t-sampling" href="#sampling" aria-controls="p-sampling">取樣、混疊與 FFT 解析度</a>
+<a role="tab" id="t-sampling" href="#sampling" aria-controls="p-sampling"><span class="tn-l">取樣、混疊與 FFT 解析度</span><span class="tn-s">取樣與 FFT 解析度</span></a>
 <a role="tab" id="t-modes" href="#modes" aria-controls="p-modes">2DOF 自然頻率與模態</a>
 </nav></div>
 
@@ -314,8 +323,10 @@ var VIB = (function () {
     var raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
     return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
   }
+  // 圖框左右留白(左邊放 y 刻度):axes 和 legRows 共用,改一處兩邊一起變(巡檢 12-20 22:47)
+  var AX_L = 44, AX_R = 10;
   function axes(cv, o) {
-    var g = prep(cv), c = g.c, L = 44, R = 10, T = 22, B = 32 + (o.below || 0), pw = g.w - L - R, ph = g.h - T - B;
+    var g = prep(cv), c = g.c, L = AX_L, R = AX_R, T = 22, B = 32 + (o.below || 0), pw = g.w - L - R, ph = g.h - T - B;
     var A = { c: c, w: g.w, h: g.h, L: L, T: T, pw: pw, ph: ph,
       X: function (x) { return L + (x - o.x0) / (o.x1 - o.x0) * pw; },
       Y: function (y) { return T + (o.y1 - y) / (o.y1 - o.y0) * ph; } };
@@ -380,15 +391,25 @@ var VIB = (function () {
   function legend(A, items, below) {
     if (below) {   // 窄寬:圖例排成一列,畫在刻度與軸名之間(axes 的 o.below 留了這一列),不蓋到曲線(巡檢 12-16 22:47)
       var cc = A.c, xx = A.L, yy = A.T + A.ph + 18; cc.textAlign = "left"; cc.textBaseline = "top";
-      items.forEach(function (it) { cc.fillStyle = it[1]; cc.fillRect(xx, yy + 5, 14, 2.5); cc.fillText(it[0], xx + 18, yy); xx += 18 + cc.measureText(it[0]).width + 14; });
+      items.forEach(function (it) { var iw = 18 + cc.measureText(it[0]).width;
+        if (xx > A.L && xx + iw > A.L + A.pw) { xx = A.L; yy += 16; }   // 放不下就換下一列(列數由 legRows 先算好,axes 的 below 已留空間)
+        cc.fillStyle = it[1]; cc.fillRect(xx, yy + 5, 14, 2.5); cc.fillText(it[0], xx + 18, yy); xx += iw + 14; });
       return;
     }
     var c = A.c, x = A.L + A.pw - 6, y = A.T + 4, bw = legBox(A, items); c.textAlign = "right"; c.textBaseline = "top";
     c.globalAlpha = 0.85; c.fillStyle = css("bg"); c.fillRect(x - bw - 22, y - 2, bw + 26, items.length * 14 + 3); c.globalAlpha = 1;
     items.forEach(function (it) { c.fillStyle = it[1]; c.fillText(it[0], x - 0, y); c.fillRect(x - c.measureText(it[0]).width - 18, y + 5, 14, 2.5); y += 14; });
   }
+  // 圖例畫在圖框下方要幾列(和 legend 的換列規則相同);呼叫 axes 前先算,好把 below 和 canvas 高度留夠(巡檢 12-20 14:47)
+  var MEAS = document.createElement("canvas").getContext("2d");
+  function legRows(cv, items) {
+    MEAS.font = "11px system-ui,sans-serif";
+    var pw = cv.getBoundingClientRect().width - AX_L - AX_R, xx = 0, n = 1;
+    items.forEach(function (it) { var iw = 18 + MEAS.measureText(it[0]).width; if (xx > 0 && xx + iw > pw) { xx = 0; n++; } xx += iw + 14; });
+    return n;
+  }
   function describe(cv, capId, text) { cv.setAttribute("aria-label", text); $(capId).textContent = text; }
-  function rows(id, list) { $(id).innerHTML = list.map(function (r) { return "<tr><th scope=\"row\">" + r[0].replace(/√/g, '<span class="rt">√</span>').replace(/_(n|st)(?![A-Za-z])/g, "<sub>$1</sub>") + "</th><td>" + r[1] + "</td></tr>"; }).join(""); }
+  function rows(id, list) { $(id).innerHTML = list.map(function (r) { return "<tr><th scope=\"row\">" + r[0].replace(/√/g, '<span class="rt">√</span>').replace(/_(n|st)(?![A-Za-z])/g, "<sub>$1</sub>") + "</th><td>" + String(r[1]).replace(/）((?:<\/span>)?)$/, '<span class="rp">）</span>$1') + "</td></tr>"; }).join(""); }
 
   /* ---------- tab 1: SDOF ---------- */
   function drawSdof() {
@@ -455,7 +476,7 @@ var VIB = (function () {
       return nm + " 是 fs 的整數倍，折到 0 Hz（DC）：零初相位正弦的取樣值理論上全為 0。";
     }
     function onBin(q) { var b = q.fa / R.df; return Math.abs(b - Math.round(b)) < 1e-6; }
-    var list = [["紀錄長度 T = N/fs", sig(R.T, 4) + " s"], ["格點間距 Δf = fs/N = 1/T", sig(R.df, 4) + " Hz"], ["Nyquist 頻率 fs/2", sig(R.nyq, 4) + " Hz"]];
+    var list = [["紀錄長度 <span class=\"nw\">T = N/fs</span>", sig(R.T, 4) + " s"], ["格點間距 Δf = <span class=\"nw\">fs/N = 1/T</span>", sig(R.df, 4) + " Hz"], ["Nyquist 頻率 fs/2", sig(R.nyq, 4) + " Hz"]];
     comps.forEach(function (q, j) {
       list.push([names[j] + " 的週期數 " + names[j] + "·T", sig(q.f * R.T, 4) + (q.kind === "dc" || q.kind === "nyq" ? "" : onBin(q) ? "（對齊格點）" : "（不對齊格點）")]);
       list.push([names[j] + " 理論折疊頻率", (q.kind === "in" ? "<span>" : '<span class="al">') + sig(q.fa, 4) + " Hz" + (q.kind === "dc" ? "（DC，樣本全 0）" : q.kind === "nyq" ? "（Nyquist，樣本全 0）" : "") + "</span>"]);
@@ -463,9 +484,12 @@ var VIB = (function () {
     rows("r-samp", list);
     // time plot
     var M = Math.min(N, 48), tEnd = (M - 0.5) / fs, ms = tEnd < 1, u = ms ? 1000 : 1;
-    var amp = two ? 1.5 : 1;
-    var A = axes($("c-samp"), { x0: 0, x1: tEnd * u, y0: -amp * 1.2, y1: amp * 1.2, xl: "t (" + (ms ? "ms" : "s") + ")", yl: "x" });
-    var cyc = Math.max(f1, two ? f2 : 0) * tEnd, xs = [], ys = [];
+    var amp = two ? 1.5 : 1, cyc = Math.max(f1, two ? f2 : 0) * tEnd, xs = [], ys = [];
+    // 圖例改畫在圖框下方(原本在右上角,蓋到取樣點與波形;巡檢 12-20 14:47):先算圖例列數,canvas 加高同樣的列數,圖框高度不變
+    var lg = [["取樣點", css("c1")], [cyc > 300 ? "真實波形（太密，以色帶表示）" : "真實波形", css("axis")]];
+    if (odd) lg.push(["取樣點看起來像", css("c2")]);
+    var cvS = $("c-samp"), lrows = legRows(cvS, lg); cvS.style.height = (200 + 16 * lrows) + "px";
+    var A = axes(cvS, { x0: 0, x1: tEnd * u, y0: -amp * 1.2, y1: amp * 1.2, xl: "t (" + (ms ? "ms" : "s") + ")", yl: "x", below: 16 * lrows });
     if (cyc > 300) {
       clip(A); A.c.fillStyle = css("grid"); A.c.fillRect(A.L, A.Y(amp), A.pw, A.Y(-amp) - A.Y(amp)); A.c.restore();
     } else {
@@ -478,9 +502,7 @@ var VIB = (function () {
       path(A, xs, ys, css("c2"), 2, [6, 4]);
     }
     for (i = 0; i < M; i++) dot(A, i / fs * u, sig_(i / fs), css("c1"), 3.2);
-    var lg = [["取樣點", css("c1")], [cyc > 300 ? "真實波形（太密，以色帶表示）" : "真實波形", css("axis")]];
-    if (odd) lg.push(["取樣點看起來像", css("c2")]);
-    legend(A, lg);
+    legend(A, lg, true);
     var looks = app.length ? app.map(function (o) { return sig(o.amp, 3) + "·sin(2π·" + sig(o.f, 4) + " Hz·t)"; }).join(" + ") : "0（取樣值全為 0；畫面上可能有 1e−15 級浮點殘值）";
     describe($("c-samp"), "cap-samp", "顯示前 " + M + " 個取樣點（共 N = " + N + " 點，T = " + sig(R.T, 4) + " s，Nyquist = " + sig(R.nyq, 4) + " Hz）。" +
       comps.map(kindTxt).join("") + (odd ? "取樣點合起來看起來像 " + looks + "。" : "取樣點能代表原波形的頻率。"));

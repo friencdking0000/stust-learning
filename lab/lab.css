@@ -1,0 +1,168 @@
+/* 振動互動學習站。顏色、字體、深淺色都沿用 ../style.css 的變數;這裡的 class 一律 vl- 開頭,不和課程網站撞名 */
+body.lab{height:auto;min-height:100%}
+.vl-skip{position:absolute;left:-999px;top:0;background:var(--surface);padding:8px 12px;z-index:30}
+.vl-skip:focus{left:8px}
+
+/* 頂列 */
+.vl-bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:8px max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left));background:var(--surface);border-bottom:1px solid var(--line);box-shadow:var(--shadow-sm)}
+.vl-brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--text);font-weight:700;font-size:16px;min-height:44px;min-width:0}
+.vl-logo{width:28px;height:28px;border-radius:8px;flex:none;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M3 14c2.5-7 5-7 7.5 0s5 7 7.5 0 5-7 7.5 0' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center/100% no-repeat}
+.vl-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vl-nav{margin-left:auto;display:flex;align-items:center;gap:4px}
+.vl-nav a,.vl-theme{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);text-decoration:none;font-size:14px;white-space:nowrap}
+.vl-nav a:hover,.vl-theme:hover{background:var(--surface-2)}
+.vl-theme{border:0;background:none;cursor:pointer;min-width:44px;font-family:inherit}   /* 只繼承字型:font:inherit 會把 14px 蓋成 16px */
+.vl-count{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--bad);color:#fff;font-size:12px;line-height:20px;text-align:center}
+.vl-count:empty{display:none}
+
+/* 版面 */
+#vl-main{max-width:860px;margin:0 auto;padding:18px 16px 64px;outline:none}
+.vl-crumb{font-size:13px;color:var(--muted);margin:0 0 6px}
+.vl-crumb a{color:var(--muted)}
+.vl-h1{font-size:24px;line-height:1.35;margin:4px 0 8px}
+.vl-sub{color:var(--text-2);margin:0 0 14px;line-height:1.7}
+.vl-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:12px 0;box-shadow:var(--shadow-sm)}
+.vl-muted{color:var(--muted);font-size:13px}
+.vl-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 18px;border-radius:var(--r-sm);border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.vl-btn.ghost{background:transparent;color:var(--accent-ink)}
+.vl-btn:disabled{opacity:.5;cursor:default}
+.vl-btn:focus-visible,.vl-opt:focus-visible,.vl-nav a:focus-visible,.vl-theme:focus-visible{outline:3px solid var(--accent-line);outline-offset:2px}
+.vl-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+/* 首頁 */
+.vl-hero{padding:22px 18px;background:linear-gradient(135deg,var(--accent-soft),var(--surface));border:1px solid var(--accent-line);border-radius:var(--r)}
+.vl-hero h1{margin:0 0 6px;font-size:26px}
+.vl-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.vl-stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;text-align:center}
+.vl-stat b{display:block;font-size:22px;color:var(--accent-ink)}
+.vl-stat span{font-size:12.5px;color:var(--muted)}
+.vl-weeks{list-style:none;padding:0;margin:8px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.vl-week{display:flex;gap:10px;align-items:center;min-height:56px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--text);text-decoration:none}
+a.vl-week:hover{border-color:var(--accent)}
+.vl-week .wn{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:14px}
+.vl-week.off{color:var(--muted);background:var(--surface-2)}
+.vl-week.off .wn{background:var(--line-2);color:var(--surface)}
+.vl-week small{display:block;color:var(--muted);font-size:12px}
+
+/* 章節頁 */
+.vl-bar-prog{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin:6px 0}
+.vl-bar-prog i{display:block;height:100%;background:var(--ok)}
+.vl-lessons{list-style:none;padding:0;margin:0;counter-reset:l}
+.vl-lessons li a{display:flex;gap:12px;align-items:center;padding:12px;min-height:56px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.vl-lessons li:last-child a{border-bottom:0}
+.vl-lessons li a:hover{background:var(--surface-2)}
+.vl-lessons .ln{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--accent);color:var(--accent-ink);font-weight:700}
+.vl-lessons .done .ln{background:var(--ok);border-color:var(--ok);color:#fff}
+.vl-lessons .lt{flex:1;min-width:0}
+.vl-lessons .lt small{display:block;color:var(--muted);font-size:12.5px}
+.vl-modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vl-mode{display:block;padding:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--text);text-decoration:none;min-height:44px}
+.vl-mode:hover{border-color:var(--accent)}
+.vl-mode b{display:block;font-size:16px;margin-bottom:4px;color:var(--accent-ink)}
+.vl-mode span{font-size:13px;color:var(--text-2)}
+
+/* 課 */
+.vl-steps{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:thin}
+.vl-steps a{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);font-size:13.5px;text-decoration:none;white-space:nowrap}
+.vl-steps a:hover{border-color:var(--accent)}
+@media (max-width:600px){.vl-steps{flex-wrap:wrap;overflow-x:visible}}   /* 手機:段落鈕換行,不會有被切掉、看不出能滑的鈕 */
+.vl-sec{scroll-margin-top:70px}
+.vl-sec>h2{display:flex;align-items:center;gap:8px;font-size:18px;margin:0 0 8px}
+.vl-sec>h2 .sn{width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);display:grid;place-items:center;font-size:13px;flex:none}
+.vl-md{line-height:1.8;overflow-wrap:anywhere}
+.vl-md img{max-width:100%;height:auto;border-radius:var(--r-sm);background:#fff;border:1px solid var(--line);display:block;margin:8px auto}
+/* 深色:課文圖是白底圖檔,整塊白很刺眼 → 調暗、加圓角和一圈淺灰內距,線條和文字仍看得清楚(巡檢 12-20 22:47) */
+[data-theme=dark] .vl-md img{box-sizing:border-box;padding:6px;border-radius:10px;background:#e9ecf1;filter:brightness(.88)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .vl-md img{box-sizing:border-box;padding:6px;border-radius:10px;background:#e9ecf1;filter:brightness(.88)}}
+/* 手機:圖一律撐滿內文寬,不溢出 */
+@media (max-width:600px){.vl-md img{box-sizing:border-box;max-width:100%}}   /* 只限最大寬,本來就小的圖不放大 */
+.vl-md table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%;font-size:14px}
+.vl-md th,.vl-md td{border:1px solid var(--line);padding:6px 8px;vertical-align:top}
+.vl-md th{background:var(--surface-2)}
+.vl-md blockquote{margin:8px 0;padding:6px 12px;border-left:4px solid var(--accent-line);background:var(--surface-2);border-radius:0 var(--r-sm) var(--r-sm) 0}
+.vl-md mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;max-width:100%}
+/* 行內公式太長(手機)時自己左右滑,不撐寬整頁 */
+#vl-main mjx-container.vl-wide{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle}   /* lab.js 量過比段落寬才加 */
+.vl-md code{background:var(--surface-2);padding:1px 5px;border-radius:4px;font-size:.92em}
+.vl-more{margin:10px 0 0}
+.vl-more>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--accent-ink)}
+.vl-done{margin-top:18px;text-align:center}
+
+/* 題目 */
+.vl-q{position:relative}
+.vl-qhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.vl-tag{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--surface-2);color:var(--text-2);border:1px solid var(--line)}
+.vl-tag.sim{background:var(--warn-soft);color:var(--warn-ink);border-color:var(--warn-line)}
+.vl-qtext{font-weight:600;line-height:1.75;margin:4px 0 10px}
+.vl-opts{display:grid;gap:8px}
+.vl-opt{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:10px 12px;text-align:left;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;line-height:1.5;cursor:pointer}
+.vl-opt:hover:not(:disabled){border-color:var(--accent);background:var(--accent-soft)}
+.vl-opt.sel{border-color:var(--accent);background:var(--accent-soft)}
+.vl-opt.ok{border-color:var(--ok-line);background:var(--ok-soft);color:var(--ok-ink)}
+.vl-opt.bad{border-color:var(--bad-line);background:var(--bad-soft);color:var(--bad-ink)}
+.vl-opt:disabled{cursor:default}
+.vl-opts.tf{grid-template-columns:1fr 1fr}
+.vl-opts.tf .vl-opt{justify-content:center;font-weight:600}
+.vl-num{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.vl-num input{flex:1 1 140px;min-width:0;max-width:220px;min-height:46px;padding:0 12px;font:inherit;font-size:17px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);color:var(--text)}
+.vl-num input:focus{outline:3px solid var(--accent-line);border-color:var(--accent)}
+.vl-num .unit{color:var(--text-2);font-weight:600}
+.vl-num input.ok{border-color:var(--ok);background:var(--ok-soft)}
+.vl-num input.bad{border-color:var(--bad);background:var(--bad-soft)}
+.vl-hint{font-size:12.5px;color:var(--muted);margin-top:6px}
+.vl-fb{margin-top:12px;padding:12px 14px;border-radius:var(--r-sm);line-height:1.75}
+.vl-fb:empty{display:none}
+.vl-fb.ok{background:var(--ok-soft);border:1px solid var(--ok-line)}
+.vl-fb.bad{background:var(--bad-soft);border:1px solid var(--bad-line)}
+.vl-fb.err{background:var(--warn-soft);border:1px solid var(--warn-line)}
+.vl-fb b.v{display:block;margin-bottom:4px}
+.vl-fb.ok b.v{color:var(--ok-ink)}
+.vl-fb.bad b.v{color:var(--bad-ink)}
+.vl-src{display:block;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.vl-retry{margin-top:8px}
+
+/* 測驗 */
+.vl-examhead{position:sticky;top:61px;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:var(--shadow-sm)}
+.vl-score{font-size:40px;font-weight:800;color:var(--accent-ink);line-height:1.1}
+.vl-qnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.vl-qnav a{width:40px;height:40px;display:grid;place-items:center;border-radius:var(--r-sm);border:1px solid var(--line);text-decoration:none;color:var(--text);font-weight:600}
+.vl-qnav a.ok{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok-ink)}
+.vl-qnav a.bad{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad-ink)}
+
+/* 模擬 */
+.vl-sim{border:1px solid var(--line);border-radius:var(--r);padding:12px;background:var(--surface-2);margin:10px 0}
+.vl-sim canvas{display:block;width:100%;height:220px;background:var(--surface);border-radius:var(--r-sm);border:1px solid var(--line)}
+.vl-ctrls{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 16px;margin-top:10px}
+.vl-ctrl{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 10px;font-size:14px}
+.vl-ctrl output{justify-self:end;font-variant-numeric:tabular-nums;font-weight:600}
+.vl-ctrl input[type=range]{grid-column:1/-1;width:100%;height:32px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+/* 滑桿自己畫軌道:深色模式不會出現白色軌道;已選的部分用主色(WebKit 靠 lab.js 設的 --p) */
+.vl-ctrl input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p,50%) 100% no-repeat,var(--line-2)}
+.vl-ctrl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.vl-ctrl input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--line-2)}
+.vl-ctrl input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--accent)}
+.vl-ctrl input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.vl-ctrl input[type=range]:focus-visible{outline:3px solid var(--accent-line);outline-offset:2px;border-radius:4px}
+.vl-read{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;margin-top:8px}
+.vl-read div{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font-size:12.5px;color:var(--muted)}
+.vl-read b{display:block;font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
+.vl-sim .cap{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.6}
+.vl-conv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.vl-conv label{display:grid;gap:4px;font-size:13px;color:var(--text-2)}
+.vl-conv input{min-height:44px;padding:0 10px;font:inherit;font-size:16px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);min-width:0}
+
+@media (max-width:600px){
+  #vl-main{padding:14px 12px 56px}
+  .vl-h1{font-size:21px}
+  .vl-hero h1{font-size:22px}
+  .vl-modes{grid-template-columns:1fr}
+  .vl-nav a.vl-back{display:none}
+  .vl-sim canvas{height:190px}
+  .vl-examhead{top:61px}
+}
+
+/* 公式排版前先藏原文(lab.js md() 包 .vl-tex、typeset 完拆掉);MathJax 載入失敗(.vl-mjfail)立刻顯示,萬一都沒處理 20 秒後也顯示 */
+.vl-tex{visibility:hidden;animation:vl-tex-show 0s 20s forwards}
+@keyframes vl-tex-show{to{visibility:visible}}
+.vl-mjfail .vl-tex{visibility:visible}
+.vl-imghint{display:block;font-size:12px;color:var(--muted);margin-top:2px}

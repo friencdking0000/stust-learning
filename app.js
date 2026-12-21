@@ -662,13 +662,13 @@
     }
     setTitle([]);
     main.innerHTML =
-      '<header class="chead"><h1 class="home-h1"><span class="hk">' + LOGO + 'st</span>ust<b>class</b> 互動學習網站</h1><p class="sub">' + ["六門課程", "學習路徑", "原教材例題專業詳解", "術語註釋", "互動測驗"].map(function (t) { return '<span class="nw">' + t + "</span>"; }).join(" · ") + '</p></header>' +
+      '<header class="chead"><h1 class="home-h1"><span class="hk">' + LOGO + 'st</span>ust<b>class</b> 互動學習網站</h1><p class="sub home-sub"><span class="hs">' + ["六門課程", "學習路徑", "原教材例題專業詳解", "術語註釋", "互動測驗"].map(function (t) { return '<span class="nw">' + t + "</span>"; }).join("") + '</span></p></header>' +
       '<div class="cards">' + D.courses.map(function (c) {
         var pr = courseProg(c);
         var prog = pr.total ? '<div class="progwrap"><div class="progbar" style="width:' + pr.pct + '%"></div></div><div class="progtxt">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + "%）</div>" : "";
         var np = allProblems(c).length;
         return '<a class="card" href="#/c/' + encodeURIComponent(c.id) + '"><div class="card-top"><h3>' + esc(c.title) + "</h3></div><p>" + esc(c.summary) + "</p>" + prog +
-          (np ? '<div class="progtxt">例題 ' + np + " 題（原教材 " + allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length + " · 其餘依講義改編）· <span class=\"nw\">" + (c.glossary || []).length + " 條術語註釋</span></div>" : "") +
+          (np ? '<div class="progtxt">例題 ' + np + " 題（原教材 " + allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length + "&nbsp;· 其餘依講義改編）<span class=\"nw\">· " + (c.glossary || []).length + " 條術語註釋</span></div>" : "") +
           '<div class="chips">' + c.topics.slice(0, 3).map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("") +
           (c.topics.length > 3 ? '<span class="chip more">+' + (c.topics.length - 3) + "</span>" : "") + "</div></a>";
       }).join("") + "</div>" +
@@ -678,9 +678,9 @@
   }
 
   /* ---------- course ---------- */
-  // 課程頁的分頁標題:筆記是那篇的標題、深連結的章節是那章,其他是分頁名(去掉「(22)」這種數量)
+  // 課程頁的分頁標題:筆記是那篇的標題、深連結的章節是那章,其他是分頁名(去掉「例題練習 22」後面的數量)
   function courseTitle(c, t, tabBtn, arg) {
-    var page = tabBtn ? tabBtn.textContent.replace(/（\d+）$/, "").trim() : "";
+    var page = tabBtn ? tabBtn.textContent.replace(/\s*\d+$/, "").trim() : "";
     if (t === "notes" && c.notes && c.notes.length) { var n = c.notes[Math.min(arg || 0, c.notes.length - 1)]; if (n) page = n.title; }
     else if (t === "steps" && /\/steps\/(?:ch)?\d+$/.test(location.hash) && c.steps && c.steps[arg]) page = c.steps[arg].title;
     setTitle([page, c.title]);
@@ -690,12 +690,12 @@
     var tabs = [["steps", "學習路徑"]];
     if (unitsInfo(c)) tabs.push(["cal", "行事曆"]);   // 有 MIT 式單元的課
     var np = allProblems(c).length;
-    if (np) tabs.push(["probs", "例題練習（" + np + "）"]);
+    if (np) tabs.push(["probs", '例題練習 <span class="tab-n">' + np + "</span>"]);
     if (c.quiz) tabs.push(["quiz", "測驗"]);
     if (c.embeds && c.embeds.length) tabs.push(["embed", "互動工具"]);
     if (c.notes && c.notes.length) tabs.push(["notes", "筆記"]);
     if (thesisFor(c)) tabs.push(["thesis", "我的論文"]);
-    if (libFor(c).length) tabs.push(["lib", "PI 資料庫（" + libFor(c).length + "）"]);
+    if (libFor(c).length) tabs.push(["lib", 'PI 資料庫 <span class="tab-n">' + libFor(c).length + "</span>"]);
     
     // 這門課沒有的分頁(例如沒有互動工具的課開 /embed):改到學習路徑,上方說一聲,不默默跳走
     var TABN = { embed: "互動工具", quiz: "測驗", notes: "筆記", probs: "例題", thesis: "論文", lib: "PI 資料庫", cal: "行事曆" }, missing = null;
@@ -770,7 +770,8 @@
     var h = '<div class="course-head"><p class="lead">' + esc(c.summary) + "</p>" +
       (c.appliesTo ? '<p class="note">' + ico("info") + " " + esc(c.appliesTo) + "</p>" : "") +
       (c.todo ? '<p class="note warn">' + ico("alert") + " " + esc(c.todo) + "</p>" : "") +
-      '<div class="progtxt" id="stepprog">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + '%）</div><div class="progwrap"><div class="progbar" id="stepbar" style="width:' + pr.pct + '%"></div></div>';
+      '<div class="progtxt" id="stepprog">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + '%）</div><div class="progwrap"><div class="progbar" id="stepbar" style="width:' + pr.pct + '%"></div></div>' +
+      labCtaHtml(c);
     if (nF) {
       h += lazyDetails("cheat", sumChev() + "公式速查（" + nF + " 式，附符號說明）", function () {
         return c.steps.map(function (s) {
@@ -1588,7 +1589,7 @@
     // (還是卡片的工具,例如晶體 App,頁面上沒有「回課程」,所以不提它)
     var why = IS_LINE ? "這些互動工具需要整個畫面，手機上請點按鈕開啟，可以橫放；用完按上一頁就會回到這裡。"
       : "這些互動工具需要整個畫面，手機上會另開分頁，可以橫放；用完關掉那個分頁，或按上一頁，就會回到這裡。";
-    return (c.embeds.some(card) ? '<p class="embed-why">' + why + "</p>" : "") + c.embeds.map(function (e) {
+    return labCtaHtml(c) + (c.embeds.some(card) ? '<p class="embed-why">' + why + "</p>" : "") + c.embeds.map(function (e) {
       var meta = e.external ? '<div class="embed-meta">' + (e.desc ? esc(e.desc) + "<br>" : "") +
         "外部網站（非本站製作）· 作者 " + esc(e.author || "—") + (e.license ? " · 授權 " + esc(e.license) : "") +
         (e.source ? ' · <a href="' + attr(e.source) + '"' + TGT + ">原始碼" + (IS_LINE ? "" : EXT) + "</a>" : "") + "</div>" : "";
@@ -1597,9 +1598,19 @@
       if (card(e)) return '<div class="embedwrap embed-card"><h3>' + esc(e.title) + "</h3>" + meta + desc +
         '<a class="btn embed-big" href="' + attr(e.rel) + '"' + TGT + ' aria-label="' + attr((IS_LINE ? "開啟：" : "開新視窗：") + e.title + (IS_LINE ? "" : "（另開分頁）")) + '">' + ico("ext") + (IS_LINE ? " 開啟" : " 開新視窗") + "</a></div>";
       // 手機內嵌:高度跟著內容(embAutoH 量到後才關 iframe 捲軸),只有整頁一層捲軸;外層不再加框和內距
-      return '<div class="embedwrap' + (narrow && !e.external ? " emb-inline" : "") + '"><h3>' + esc(e.title) + '<a class="embed-open" href="' + attr(e.rel) + '"' + TGT + ">" + (IS_LINE ? "開啟" : "開新視窗" + EXT) + "</a></h3>" + meta + desc + '<iframe src="' + attr(e.rel) + '" loading="lazy" title="' + attr(e.title) + '"' +
+      // 「開新視窗」不放進 <h3>(報讀器會把它念進標題);h3 用 inline,連結照舊緊接在標題最後一行後面(巡檢 12-19 14:47)
+      return '<div class="embedwrap' + (narrow && !e.external ? " emb-inline" : "") + '"><div class="emb-head"><h3>' + esc(e.title) + '</h3><a class="embed-open" href="' + attr(e.rel) + '"' + TGT + ">" + (IS_LINE ? "開啟" : "開新視窗" + EXT) + "</a></div>" + meta + desc + '<iframe src="' + attr(e.rel) + '" loading="lazy" title="' + attr(e.title) + '"' +
         (narrow && !e.external ? ' class="emb-auto"' : "") + "></iframe></div>";
     }).join("");
+  }
+  // 互動學習站(site/lab/,目前只有振動課):學習路徑開頭和互動工具分頁開頭各一張卡;學習站首頁與每週頁有連回這門課
+  function labCtaHtml(c) {
+    var L = c.lab;
+    if (!L || !L.href) return "";
+    return '<a class="practice-cta lab-cta" href="' + attr(L.href) + '">' +
+      '<span class="pc-t"><b>互動學習站：一週一週學，邊學邊練</b><span class="pc-sub">' +
+      L.weeks + " 週、" + L.lessons + " 課、" + L.questions + " 題；每課有模擬和小題，答錯的題收進錯題本</span></span>" +
+      '<span class="pc-go">開始學習 ' + ico("arr-r") + "</span></a>";
   }
   // 章末:這一步有對應的互動工具就提示去玩
   function embedCtaHtml(c, si) {
@@ -1744,7 +1755,7 @@
     var lab = uLabels(u);   // 「練習：」顯示段落小標題或「段名：題目標題」,不顯示 VIB-8-04 這種 id(和出處段同一套)
     var h = '<h3 class="usub">學完這個單元，你要能：</h3><ul class="uobj">' + (u.objectives || []).map(function (o) {
       return '<li><label><input type="checkbox" data-obj="' + attr(o.id) + '"' + (got[o.id] ? " checked" : "") + '><span class="uobj-t"><b>' + esc(o.id) + "</b> " + keepTail(inl(o.text)) + "</span></label>" +
-        (cov(o).length ? '<span class="uobj-cov">練習：' + cov(o).map(function (id) { return '<a href="#" class="ujump" data-jump="' + attr(id) + '">' + (lab[id] || esc(id)) + "</a>"; }).join('<span class="ujsep">、</span>') + "</span>" : "") + "</li>";
+        (cov(o).length ? '<span class="uobj-cov"><span class="ujlab">練習：</span>' + cov(o).map(function (id) { return '<a href="#" class="ujump" data-jump="' + attr(id) + '">' + (lab[id] || esc(id)) + "</a>"; }).join('<span class="ujsep">、</span>') + "</span>" : "") + "</li>";
     }).join("") + "</ul>";
     if ((u.prereq || []).length) h += '<h3 class="usub">先備知識</h3><ul class="ulist">' + u.prereq.map(function (p) { return "<li>" + inl(p) + "</li>"; }).join("") + "</ul>";
     h += '<h3 class="usub">建議時數（小時）</h3><dl class="uhours">' + UHOURS.filter(function (k) { return +(u.hours || {})[k[0]] > 0; }).map(function (k) { return "<div><dt>" + k[1] + "</dt><dd>" + esc((u.hours || {})[k[0]] || 0) + "</dd></div>"; }).join("") + "</dl>";
@@ -1904,7 +1915,7 @@
       h += '<h3 class="usub">' + { stust: "STUST 講義", ext: "廠商技術文件與期刊論文", mit: "MIT OpenCourseWare 衍生", own: "本站自編" }[k] + "</h3>" +
         '<ul class="usrc">' + a.map(function (s) {
           return '<li class="src-' + k + '"><span class="usrc-l">' + extLink(s.url, s.label) + "</span>" +
-            ((s.usedBy || []).length ? '<span class="usrc-u">用在：' + s.usedBy.filter(function (id, i, a) {   // 同一段的續塊名稱相同,只列第一塊
+            ((s.usedBy || []).length ? '<span class="usrc-u"><span class="ujlab">用在：</span>' + s.usedBy.filter(function (id, i, a) {   // 同一段的續塊名稱相同,只列第一塊
               return a.slice(0, i).every(function (x) { return (lab[x] || x) !== (lab[id] || id); });
             }).map(function (id) { return '<a href="#" class="ujump" data-jump="' + attr(String(id).replace(/\[(\d+)\]$/, "-$1")) + '">' + (lab[id] || esc(id)) + "</a>"; }).join('<span class="ujsep">、</span>') + "</span>" : "") + "</li>";
         }).join("") + "</ul>";
@@ -2324,7 +2335,9 @@
   // 筆記裡的 emoji(🔗 ⭐ ⚠️)不進摘要;↔ 這類箭頭與 © ® ™ 保留
   var EMOJI_RE; try { EMOJI_RE = new RegExp("(?![\\u00a9\\u00ae\\u2122\\u2194-\\u2199])\\p{Extended_Pictographic}|[\\ufe0f\\u200d]", "gu"); } catch (e) { EMOJI_RE = /[\ud83c-\ud83e][\udc00-\udfff]|[\u2600-\u27bf\u2b50\u2b55]|[\ufe0f\u200d]/g; }
   // 附加符號(點、帽子、橫槓、波浪、向量箭頭):組合字元在中文字型裡常畫到旁邊的字上({x}̈),預組字 ẍ 很多字型沒有(方塊),
-  // 所以摘要裡一律改寫成文字:ẋ → dx/dt、ẍ → d²x/dt²、x̂ → hat(x)、x̄ → bar(x)、x̃ → tilde(x)、V⃗ → vec(V);晶面指數 1̄ → -1
+  // 所以摘要裡一律改寫成文字:ẋ → dx/dt、ẍ → d²x/dt²、x̂ → hat(x)、x̄ → bar(x)、x̃ → tilde(x);晶面指數 1̄ → -1
+  // 向量箭頭拿掉只留字母(V⃗₀ → V₀,巡檢 12-19 22:47):前後文已寫「向量」;帽子/橫槓/波浪不能這樣拿掉(X̂ = Xe^(jφ) 會變 X = Xe^(jφ)),
+  //   改成組合字實測會畫到下一個字上(X̂e → Xê),所以維持 hat(X)、bar(x)
   var ACC = { dot: "\u0307", ddot: "\u0308", hat: "\u0302", widehat: "\u0302", bar: "\u0304", overline: "\u0304", tilde: "\u0303", widetilde: "\u0303", vec: "\u20d7" };
   var ACCW = { dot: "d", ddot: "d²", hat: "hat", widehat: "hat", bar: "bar", overline: "bar", tilde: "tilde", widetilde: "tilde", vec: "vec" };
   var ACC_N = "(dot|ddot|hat|widehat|bar|overline|tilde|widetilde|vec)(?![a-zA-Z])";
@@ -2340,7 +2353,7 @@
     if (mm) return mm[1] + ACC[n] + "\uE00C" + mm[2];
     var p = /^\(.*\)$/.test(a) ? a : "(" + a + ")";
     // \uE00D、\uE00E:前後的標記,accWord 依前後的字決定要不要加窄空格(a\dot{xy} → a d(xy)/dt)
-    return "\uE004\uE00D" + (n === "dot" ? "d" + p + "\u2060/\u2060dt" : n === "ddot" ? "d²" + p + "\u2060/\u2060dt²" : ACCW[n] + p) + "\uE00E";
+    return "\uE004\uE00D" + (n === "dot" ? "d" + p + "\u2060/\u2060dt" : n === "ddot" ? "d²" + p + "\u2060/\u2060dt²" : n === "vec" ? p : ACCW[n] + p) + "\uE00E";   // \vec{…} 多字:只留括號內容
   }
   function accBase(a) { return a.charAt(0) === "\\" ? texName(a.slice(1)) || a.slice(1) : a; }
   var ACC_MARKS = "\u0302\u0303\u0304\u0307\u0308\u20d7";
@@ -2364,7 +2377,8 @@
       if (k === "\u0307" || k === "\u0308") {
         w = (k === "\u0308" ? "d²" : "d") + v + (t || "") + "\u2060/\u2060" + (k === "\u0308" ? "dt²" : "dt");
         if (sup) w = "(" + w + ")" + sup;
-      } else w = { "\u0302": "hat", "\u0304": "bar", "\u0303": "tilde", "\u20d7": "vec" }[k] + "(" + v + ")" + (t || "") + (sup || "");
+      } else if (k === "\u20d7") w = v + (t || "") + (sup || "");   // 向量:只留字母(V₀)
+      else w = { "\u0302": "hat", "\u0304": "bar", "\u0303": "tilde" }[k] + "(" + v + ")" + (t || "") + (sup || "");
       return (o > 0 && ACC_GLUE.test(str.charAt(o - 1)) ? "\ue00b" : "") + w + (/dt²?\)?$/.test(w) && !sup && accNext(str, o + m.length) ? "\ue00b" : "");   // hat(X)e 有括號隔開,不加
     });
     // ③ accMany 的前後標記:前面是係數就加窄空格,後面緊接字母也加
@@ -2390,7 +2404,9 @@
       .replace(ACC_PRE, "$1 ")   // \infty\dot x:點換掉後 \infty 不能黏上 x(變成 \inftyx,∞ 就不見了)
       .replace(ACC_SET, function (m, n, a) { return "\uE000" + accBase(a) + ACC[n] + "\uE00C\uE001"; })   // \ddot{\{x\}} → {ẍ}
       .replace(ACC_ONE, function (m, n, a, b) { return accBase(a || b) + ACC[n] + "\uE00C"; })   // 附加符號放在字母後面(\dot\theta、\hat{X} 也算)
-      .replace(/\\(?:begin|end)\s*\{[^}]*\}/g, " ").replace(/\\\\/g, " ").replace(/[$&]/g, " ")
+      .replace(/\\(?:begin|end)\s*\{[^}]*\}/g, " ").replace(/\\\\/g, " ")
+      // 巡檢 12-20 06:47:貼著括號或標點的 $ 直接刪(「($[C]=…$)」→「([C]=…)」、「$-5\pm j10$。」→「-5± j10。」),其餘 $ 與 & 才換空格
+      .replace(/([(（\[「『【。，、；：！？])\$+/g, "$1").replace(/\$+(?=[)）\]」』】。，、；：！？,.;:!?（(])/g, "").replace(/[$&]/g, " ")
       .replace(/\\\|/g, "‖").replace(/\\\{/g, "\uE000").replace(/\\\}/g, "\uE001").replace(/\\([%#_])/g, "$1").replace(/\\[,;:! ]/g, " ")   // \{ \} 先換佔位字,TeX 大括號刪完再換回
       .replace(/\\(?:color|textcolor|label|tag|hspace|vspace|phantom)\s*\{[^{}]*\}/g, "");   // 參數不是內容的指令:連參數一起刪
     s = s.replace(/\\[dt]?frac\s*([0-9A-Za-z])\s*([0-9A-Za-z])/g, "$1/$2");   // \tfrac12 這種不加大括號的寫法
@@ -2891,8 +2907,8 @@
     if (tabs.length && E > W + 1) {
       var x0 = b.getBoundingClientRect().left - b.scrollLeft;
       for (var i = 0; i < tabs.length; i++) {
-        var S = tabs[i].getBoundingClientRect().left - x0 - TAB_FADE;
-        if (S >= E - W) { pad = Math.ceil(S + W - E); break; }
+        var S = tabs[i].getBoundingClientRect().left - x0 + (parseFloat(getComputedStyle(tabs[i]).paddingLeft) || 0) - TAB_FADE;   // 12-21:對齊分頁「文字」左緣,不是外框(分頁內距本來就在漸層下)
+        if (S >= E - W - 4) { pad = Math.max(0, Math.ceil(S + W - E)); break; }   // 文字可以落進漸層最淡的 4px(實色只到 40px)
       }
       pad = Math.min(pad, TAB_FADE);   // 留白太寬看起來像少了分頁:最多一個漸層寬(超過就讓實色漸層蓋住半個分頁)
     }

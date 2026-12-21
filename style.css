@@ -129,6 +129,7 @@ a{color:var(--accent-ink)}
 /* tabs */
 .tabbar{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:0 0 24px;flex-wrap:wrap}
 .tab{background:none;border:none;padding:10px 14px;font-size:15px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;font-family:inherit}
+.tab-n{font-size:.86em;font-variant-numeric:tabular-nums;opacity:.8}   /* 分頁數量:「例題練習 22」,比照其他分頁不用全形括號 */
 @media(max-width:1100px){   /* 分頁列不換行、左右滑:手機以外,窄桌機(mit 1024 寬 7 個分頁)也不折兩行 */
   .tabbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
   .tabbar::-webkit-scrollbar{display:none}
@@ -230,6 +231,9 @@ a.btn.ghost:hover{border-color:var(--accent)}
 /* embed */
 .embedwrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;box-shadow:var(--shadow-sm)}
 .embedwrap h3{margin:4px 2px 10px}
+/* 「開新視窗」移出 h3:外層 .emb-head 接手 h3 的外距與字級,h3 改 inline,連結仍緊接在標題後面(12-19 14:47) */
+.emb-head{margin:4px 2px 10px;font-size:1.17em;font-weight:700;line-height:inherit}
+.emb-head h3{display:inline;margin:0;font-size:inherit}
 .embedwrap+.embedwrap{margin-top:12px}   /* 手機卡片、桌機內嵌都分開 */
 .embedwrap iframe{width:100%;height:76vh;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface)}   /* 淺色模式載入前不閃深藍 */
 .embed-open{font-size:13px;color:var(--accent-ink);text-decoration:none;margin-left:10px}
@@ -456,7 +460,6 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
   #sidebar.open:not(.searchmode){border-bottom:1px solid var(--drawer-edge);box-shadow:0 12px 32px rgba(0,0,0,.45)}  /* 抽屜底緣:深色模式下跟遮罩分得開 */
   .chead{margin-bottom:14px}
   .chead h1{font-size:22px}
-  .home-h1 .logo{width:34px;height:34px;vertical-align:-8px;margin-right:9px}
   .cards{grid-template-columns:1fr}
   .tabbar{margin:0 0 16px}
   .tab{padding:9px 11px;font-size:14px}
@@ -734,6 +737,11 @@ html.lb-lock{overflow:hidden;scrollbar-gutter:stable}   /* 燈箱開著:背景�
 .home-h1 .hk{white-space:nowrap}
 .home-h1 .logo{width:46px;height:46px;vertical-align:-11px;margin-right:12px;filter:drop-shadow(0 4px 12px rgba(62,99,221,.45))}
 .home-h1 b{color:var(--accent)}
+/* 首頁副標「六門課程 · 學習路徑 · …」:分隔點畫在每個詞前面,整串往左縮一個點的寬度、外層 overflow:hidden
+   → 每一列第一個詞前面的點被藏起來,行尾、行首都不會掛著落單的「·」(巡檢 12-19 22:47);報讀器不念點 */
+.home-sub{overflow:hidden}
+.home-sub .hs{display:flex;flex-wrap:wrap;margin-left:-1.4em}
+.home-sub .nw::before{content:"·";content:"·"/"";display:inline-block;width:1.4em;text-align:center}
 ::selection{background:rgba(142,164,255,.35)}
 html{scrollbar-color:var(--accent-line) transparent}
 /* 論文分頁方框內的表格:窄螢幕可左右滑,不被切掉 */
@@ -891,12 +899,28 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 /* 「練習：」「用在：」的連結:inline(不是 inline-block),連結和後面的「、」之間不會斷行,長題名也能在連結內折行;
    上下 padding 讓觸控高度 ≥ 44px,inline 的 padding 不影響行距 */
 .ujump{display:inline;padding:13px 2px;color:var(--accent-ink)}
+/* 桌機:「、」前後看起來各多一格 → 是繁中字型把頓號畫在字框正中、左右各留半格(串連結時沒有空白),halt 改半寬;
+   長連結折成「加／倍」只剩一字 → 整段連結平均分配到各行(balance 只對區塊有效,加在容器上)(巡檢 12-20 06:47) */
+.ujsep{font-feature-settings:"halt"}
+.uobj-cov,.usrc-u{text-wrap:balance}
 /* 手機:inline 連結上下 padding 13px 但行高只有約 21px,多行時相鄰兩行的觸控範圍重疊 → 一個連結一列,15px 字,「、」藏起來(巡檢 12-18 06:47)
-   12-18 14:47:不用 min-height 置中(單行上下多空、兩行緊貼,間距忽大忽小),改成固定 padding 10px + 行高 24px(單行剛好 44px),連結之間 gap 4px */
+   12-18 14:47:不用 min-height 置中(單行上下多空、兩行緊貼,間距忽大忽小),改成固定 padding 10px + 行高 24px(單行剛好 44px),連結之間 gap 4px
+   12-19 14:47:一個一列太佔空間(O2 一張卡約 330px)→ 換行流動的膠囊:inline-flex、wrap,每顆至少 44px 高,長題名在膠囊內折行 */
 @media(max-width:820px){
-  .uobj-cov,.usrc-u{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
-  .uobj-cov .ujump,.usrc-u .ujump{display:block;padding:10px 2px;font-size:15px;line-height:24px}
+  /* 觸控區 44px、看起來約 34px:外圍 5px 透明邊框 + 背景只畫在內側,上下兩列不用再留 gap,點擊區也不重疊 */
+  .uobj-cov,.usrc-u{display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;row-gap:0}
+  .uobj-cov{margin:10px 0 0}   /* 手機拿掉左側 30px 縮排,膠囊多一點寬度;學習目標 label 往下多 10px 點擊區(12-19 06:47),第一列不能和它重疊 */
+  .uobj-cov .ujump,.usrc-u .ujump{display:inline-flex;align-items:center;box-sizing:border-box;min-height:44px;max-width:100%;padding:3px 11px;
+    font-size:14px;line-height:1.35;text-decoration:none;border:5px solid transparent;border-radius:999px;background:var(--surface-2) padding-box;
+    box-shadow:inset 0 0 0 1px var(--accent-line);background-clip:padding-box}
   .uobj-cov .ujsep,.usrc-u .ujsep{display:none}
+  /* 12-19 22:47:「練習：」「用在：」固定獨佔一列(原本是裸文字,第一顆膠囊短就同列、長就換列);長膠囊兩行長度平均,不剩單字;
+     焦點框貼著看得見的膠囊(外圍 5px 透明邊框,全域 outline-offset 2px 會浮在外面約 7px) */
+  .uobj-cov .ujlab,.usrc-u .ujlab{flex-basis:100%}
+  .uobj-cov .ujump,.usrc-u .ujump{text-wrap:balance}
+  .uobj-cov .ujump:focus-visible,.usrc-u .ujump:focus-visible{outline-offset:-4px}
+  /* 首頁:頂列已經有「stustclass 互動學習網站」,大標題只留給報讀器(h1 仍在),手機上品牌名只出現一處(12-19 14:47) */
+  .home-h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 }
 .ulist{margin:0;padding-left:22px;line-height:1.7}
 .uhours{display:flex;flex-wrap:wrap;gap:8px;margin:0}
