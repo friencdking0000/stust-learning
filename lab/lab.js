@@ -49,6 +49,38 @@
   }
   // MathJax 載入失敗(index.html 的 onerror)或等太久:全部 .vl-tex 先顯示原文;之後 MathJax 才到也會照常排版
   function texFail() { document.documentElement.classList.add("vl-mjfail"); }
+  // MathJax 好了沒:等 MathJax.startup.promise(script 載完之前 window.MathJax 只是 index.html 的設定物件,沒有 promise)。
+  // 不靠 script 的 load 事件:script 可能在我們開始等之前就載完了,但 startup 還沒準備好(慢手機解析 2 MB)
+  // 輪詢約 60 秒就停(巡檢 12-22 06:47:MathJax 永遠不好時不要每 0.5 秒跑到永遠);script 之後才載完,load 時再查一次。
+  // startup.promise reject(MathJax 起不來)就直接顯示原文
+  var mjWait = null, mjRes = null, mjDone = false, mjPolling = false, mjHooked = false, MJ_POLL_MS = 60000;
+  function whenMJ() {
+    if (!mjWait) {
+      mjWait = new Promise(function (res) { mjRes = res; });
+      setTimeout(function () { if (!mjDone) texFail(); }, 12000);   // 12 秒還沒好:先顯示原文,之後照樣排版
+      var sc = document.querySelector('script[src*="mathjax"]');
+      if (sc) sc.addEventListener("load", mjPoll);
+    }
+    mjPoll();
+    return mjWait;
+  }
+  function mjPoll() {
+    if (mjPolling || mjHooked) return;
+    mjPolling = true;
+    var t0 = Date.now();
+    (function poll() {
+      if (window.__mjErr) { mjPolling = false; return; }   // 404:原文已顯示,不再等
+      var st = window.MathJax && MathJax.startup;
+      if (st && st.promise) {
+        mjPolling = false; mjHooked = true;
+        st.promise.then(function () { mjDone = true; mjRes(); }, function () { texFail(); });
+        return;
+      }
+      var dt = Date.now() - t0;
+      if (dt > MJ_POLL_MS) { mjPolling = false; return; }   // 停止輪詢;原文 12 秒時已顯示
+      setTimeout(poll, dt < 12000 ? 150 : 500);
+    })();
+  }
   function typeset(el) {
     var tries = 0;
     (function go() {
@@ -64,13 +96,7 @@
         }).then(function () { fitMath(el); texDone(el); }, function () { texDone(el); });
       });
       else if (window.__mjErr) return;   // 載入失敗(index.html onerror 已加 .vl-mjfail,原文已顯示):不再等
-      else if (tries++ < 80) setTimeout(go, 150);
-      else {
-        // 12 秒還沒好:先顯示原文;MathJax 之後才載完就重排一次
-        texFail();
-        var sc = document.querySelector('script[src*="mathjax"]');
-        if (sc) sc.addEventListener("load", function () { tries = 0; setTimeout(go, 0); }, { once: true });
-      }
+      else whenMJ().then(function () { tries = 0; go(); });
     })();
   }
   // 行內公式比所在段落寬(手機上的長算式):只有這些改成可以左右滑,其他公式照常跟文字對齊
@@ -640,7 +666,7 @@
   };
   function paintTheme() {
     var t = TH[curTheme()] ? curTheme() : "auto";
-    tb.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px">' + THI[t] + "</svg>" + TH[t];
+    tb.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px">' + THI[t] + "</svg>" + '<span class="vl-th-t">' + TH[t] + "</span>";
     tb.setAttribute("aria-label", "深淺色：" + TH[t] + "（按一下切換）");
   }
   tb.onclick = function () {

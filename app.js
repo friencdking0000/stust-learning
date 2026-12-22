@@ -667,10 +667,13 @@
         var pr = courseProg(c);
         var prog = pr.total ? '<div class="progwrap"><div class="progbar" style="width:' + pr.pct + '%"></div></div><div class="progtxt">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + "%）</div>" : "";
         var np = allProblems(c).length;
-        return '<a class="card" href="#/c/' + encodeURIComponent(c.id) + '"><div class="card-top"><h3>' + esc(c.title) + "</h3></div><p>" + esc(c.summary) + "</p>" + prog +
-          (np ? '<div class="progtxt">例題 ' + np + " 題（原教材 " + allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length + "&nbsp;· 其餘依講義改編）<span class=\"nw\">· " + (c.glossary || []).length + " 條術語註釋</span></div>" : "") +
+        var lab = labHomeLink(c);
+        return (lab ? '<div class="card-cell">' : "") +
+          '<a class="card" href="#/c/' + encodeURIComponent(c.id) + '"><div class="card-top"><h3>' + esc(c.title) + "</h3></div><p>" + esc(c.summary) + "</p>" + prog +
+          (np ? '<div class="progtxt pt-gl"><span class="pt-in"><span class="pt-a">例題 ' + np + " 題（原教材 " + allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length + "&nbsp;· 其餘依講義改編）</span><span class=\"nw\">" + (c.glossary || []).length + " 條術語註釋</span></span></div>" : "") +
           '<div class="chips">' + c.topics.slice(0, 3).map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("") +
-          (c.topics.length > 3 ? '<span class="chip more">+' + (c.topics.length - 3) + "</span>" : "") + "</div></a>";
+          (c.topics.length > 3 ? '<span class="chip more">+' + (c.topics.length - 3) + "</span>" : "") + "</div></a>" +
+          (lab ? lab + "</div>" : "");
       }).join("") + "</div>" +
       '<section class="xmap"><h2>跨課程關聯</h2>' + (D.crossMap || []).map(function (x) {
         return '<div class="xrow"><b>' + x.between.join(" ↔ ") + "</b><span>" + esc(x.why) + "</span></div>";
@@ -1607,10 +1610,31 @@
   function labCtaHtml(c) {
     var L = c.lab;
     if (!L || !L.href) return "";
+    // 學習站是另一條「16 週」練習路線,和本課「第 0–13 章」的學習進度分開記(巡檢 12-21 22:47:卡片寫 16 週、下方寫 0/14,同學會以為對不上)
+    var cov = labChapters(L.chapters);
     return '<a class="practice-cta lab-cta" href="' + attr(L.href) + '">' +
-      '<span class="pc-t"><b>互動學習站：一週一週學，邊學邊練</b><span class="pc-sub">' +
-      L.weeks + " 週、" + L.lessons + " 課、" + L.questions + " 題；每課有模擬和小題，答錯的題收進錯題本</span></span>" +
+      '<span class="pc-t"><b>互動學習站：16 週練習路線</b><span class="pc-sub">' +
+      L.lessons + " 課、" + L.questions + " 題" +
+      (cov ? "，涵蓋本課" + cov : "") + "。進度另外記，不算進上面本課各章的學習進度。</span></span>" +
       '<span class="pc-go">開始學習 ' + ico("arr-r") + "</span></a>";
+  }
+  // [0,2,3,4,7,8,10,13] → 「第 0、2–4、7、8、10、13 章」
+  function labChapters(a) {
+    if (!a || !a.length) return "";
+    var out = [], i = 0;
+    while (i < a.length) {
+      var j = i;
+      while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++;
+      out.push(j - i >= 2 ? a[i] + "–" + a[j] : j > i ? a[i] + "、" + a[j] : String(a[i]));
+      i = j + 1;
+    }
+    return "第 " + out.join("、") + " 章";
+  }
+  // 首頁課卡:有學習站的課,卡片下方多一個文字連結(卡片本身是 <a>,連結不能放在裡面)
+  function labHomeLink(c) {
+    if (!c.lab || !c.lab.href) return "";
+    return '<a class="home-lab" href="' + attr(c.lab.href) + '">' +
+      "互動學習站（" + c.lab.weeks + " 週練習）" + ico("arr-r") + "</a>";
   }
   // 章末:這一步有對應的互動工具就提示去玩
   function embedCtaHtml(c, si) {

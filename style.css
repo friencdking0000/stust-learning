@@ -1067,3 +1067,13 @@ details.th-sec{padding:10px 14px;margin:10px 0}
   .usec>h2{font-size:20px}
   .ublk,.uprob{padding:12px 12px 8px}
 }
+/* 首頁振動卡下的「互動學習站」連結(巡檢 12-22 06:47):放進卡片底部、點擊區只有文字寬;卡片撐滿整格,同列下緣對齊 */
+.card-cell{position:relative;display:flex;min-width:0}
+.card-cell>.card{flex:1;padding-bottom:60px}
+.home-lab{position:absolute;left:14px;bottom:8px;display:inline-flex;align-items:center;gap:4px;width:fit-content;min-height:44px;padding:0 6px;font-size:14px;font-weight:600;color:var(--accent-ink);text-decoration:none;border-radius:var(--r-sm)}
+.home-lab:hover{text-decoration:underline;text-underline-offset:3px}
+/* 課卡「例題 … · N 條術語註釋」:點畫在 .nw 前面,外層左移一個點寬並 overflow:hidden → 換到行首時點被藏起來(同首頁副標) */
+.progtxt.pt-gl{overflow:hidden}
+.pt-gl .pt-in{display:flex;flex-wrap:wrap;margin-left:-1.4em}
+.pt-gl .pt-a,.pt-gl .nw{min-width:0}
+.pt-gl .pt-a::before,.pt-gl .nw::before{content:"·";content:"·"/"";display:inline-block;width:1.4em;text-align:center}

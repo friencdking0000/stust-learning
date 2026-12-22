@@ -70,7 +70,7 @@ window.LAB_CH[10] = {
 "expr": "n*f1"
 },
 {
-"label": "係數 bₙ（偶次為 0）",
+"label": "係數 b_n（偶次為 0）",
 "unit": "",
 "expr": "n % 2 ? 4*A/(n*PI) : 0",
 "digits": 4
@@ -180,7 +180,7 @@ window.LAB_CH[10] = {
 },
 {
 "k": "fs",
-"label": "取樣頻率 fₛ",
+"label": "取樣頻率 f_s",
 "unit": "Hz",
 "min": 100,
 "max": 3000,
@@ -190,23 +190,23 @@ window.LAB_CH[10] = {
 ],
 "outputs": [
 {
-"label": "Nyquist 頻率 f_N = fₛ/2",
+"label": "Nyquist 頻率 f_N = f_s/2",
 "unit": "Hz",
 "expr": "fs/2"
 },
 {
-"label": "f / fₛ",
+"label": "f / f_s",
 "unit": "",
 "expr": "f/fs",
 "digits": 4
 },
 {
-"label": "k = round(f/fₛ)",
+"label": "k = round(f/f_s)",
 "unit": "",
 "expr": "round(f/fs)"
 },
 {
-"label": "頻譜上看到的 f_a = |f − k·fₛ|",
+"label": "頻譜上看到的 f_a = |f − k·f_s|",
 "unit": "Hz",
 "expr": "abs(f - round(f/fs)*fs)",
 "hideInQuestion": true
@@ -248,7 +248,7 @@ window.LAB_CH[10] = {
 },
 {
 "k": "fs",
-"label": "取樣頻率 fₛ",
+"label": "取樣頻率 f_s",
 "unit": "Hz",
 "min": 100,
 "max": 3000,
@@ -258,23 +258,23 @@ window.LAB_CH[10] = {
 ],
 "outputs": [
 {
-"label": "Nyquist 頻率 f_N = fₛ/2",
+"label": "Nyquist 頻率 f_N = f_s/2",
 "unit": "Hz",
 "expr": "fs/2"
 },
 {
-"label": "f / fₛ",
+"label": "f / f_s",
 "unit": "",
 "expr": "f/fs",
 "digits": 4
 },
 {
-"label": "k = round(f/fₛ)",
+"label": "k = round(f/f_s)",
 "unit": "",
 "expr": "round(f/fs)"
 },
 {
-"label": "頻譜上看到的 f_a = |f − k·fₛ|",
+"label": "頻譜上看到的 f_a = |f − k·f_s|",
 "unit": "Hz",
 "expr": "abs(f - round(f/fs)*fs)",
 "hideInQuestion": true
@@ -456,7 +456,7 @@ window.LAB_CH[10] = {
 "expr": "n*f1"
 },
 {
-"label": "係數 bₙ（偶次為 0）",
+"label": "係數 b_n（偶次為 0）",
 "unit": "",
 "expr": "n % 2 ? 4*A/(n*PI) : 0",
 "digits": 4
@@ -537,7 +537,7 @@ window.LAB_CH[10] = {
 "expr": "n*f1"
 },
 {
-"label": "係數 bₙ（偶次為 0）",
+"label": "係數 b_n（偶次為 0）",
 "unit": "",
 "expr": "n % 2 ? 4*A/(n*PI) : 0",
 "digits": 4

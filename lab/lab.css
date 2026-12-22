@@ -156,7 +156,10 @@ a.vl-week:hover{border-color:var(--accent)}
   .vl-h1{font-size:21px}
   .vl-hero h1{font-size:22px}
   .vl-modes{grid-template-columns:1fr}
-  .vl-nav a.vl-back{display:none}
+  .vl-nav .vl-wide,.vl-th-t{display:none}   /* 手機:「← 課程」(aria-label 回課程網站)、深淺色只留圖示(aria-label 寫目前模式),一列放得下 */
+  .vl-nav{gap:2px}
+  .vl-bar{gap:8px}
+  .vl-nav a{padding:0 8px}
   .vl-sim canvas{height:190px}
   .vl-examhead{top:61px}
 }
