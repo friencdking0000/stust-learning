@@ -1077,3 +1077,9 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 .pt-gl .pt-in{display:flex;flex-wrap:wrap;margin-left:-1.4em}
 .pt-gl .pt-a,.pt-gl .nw{min-width:0}
 .pt-gl .pt-a::before,.pt-gl .nw::before{content:"·";content:"·"/"";display:inline-block;width:1.4em;text-align:center}
+/* 學習站卡副標:「進度另外記…」整句不拆開,放不下就整句換到下一行(巡檢 12-22 14:47) */
+.practice-cta .pc-keep{display:inline-block}
+/* 振動卡 hover:滑到格子裡任何地方(含底部連結)卡片都維持 hover,連結跟著一起上浮,不會抖 */
+.card-cell:hover>.card{transform:translateY(-2px);box-shadow:var(--shadow-lg);border-color:var(--accent)}
+.home-lab{transition:transform .15s}
+.card-cell:hover>.home-lab{transform:translateY(-2px)}

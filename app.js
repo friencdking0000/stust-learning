@@ -1613,9 +1613,9 @@
     // 學習站是另一條「16 週」練習路線,和本課「第 0–13 章」的學習進度分開記(巡檢 12-21 22:47:卡片寫 16 週、下方寫 0/14,同學會以為對不上)
     var cov = labChapters(L.chapters);
     return '<a class="practice-cta lab-cta" href="' + attr(L.href) + '">' +
-      '<span class="pc-t"><b>互動學習站：16 週練習路線</b><span class="pc-sub">' +
+      '<span class="pc-t"><b>互動學習站：' + L.weeks + " 週練習路線</b><span class=\"pc-sub\">" +
       L.lessons + " 課、" + L.questions + " 題" +
-      (cov ? "，涵蓋本課" + cov : "") + "。進度另外記，不算進上面本課各章的學習進度。</span></span>" +
+      (cov ? "，涵蓋本課" + cov : "") + "。<span class=\"pc-keep\">進度另外記，不算進上面本課各章的學習進度。</span></span></span>" +
       '<span class="pc-go">開始學習 ' + ico("arr-r") + "</span></a>";
   }
   // [0,2,3,4,7,8,10,13] → 「第 0、2–4、7、8、10、13 章」

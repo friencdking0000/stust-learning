@@ -30,15 +30,51 @@
     var keep = [];
     t = t.replace(/\$\$[\s\S]+?\$\$|\$(?!\s)(?:\\\$|[^$\n])+?\$/g, function (m) { keep.push(m); return "" + (keep.length - 1) + ""; });
     var out = window.marked ? (inline ? marked.parseInline(t) : marked.parse(t)) : esc(t);
-    // 公式原文先包 .vl-tex 藏起來(MathJax 2 MB,慢網路會先露出 $T=0.497$),排版完 texDone 拆掉;在標籤屬性裡(alt="…")只放原文
-    out = out.replace(/(\d+)/g, function (m, i, off, str) {
-      return str.lastIndexOf("<", off) > str.lastIndexOf(">", off) ? esc(keep[+i]) : '<span class="vl-tex">' + esc(keep[+i]) + "</span>";
-    });
+    if (keep.length) out = texBack(out, keep);
     // 圖:手機上點了開大圖;捲到才載入
     return out.replace(/<img ([^>]*?)src="([^"]+)"([^>]*)>/g, function (m, a, src, b) {
       return '<a class="vl-imglink" href="' + src + '" target="_blank" rel="noopener"><img loading="lazy" ' + a + 'src="' + src + '"' + b + "></a>" +
         '<small class="vl-imghint">點圖看大圖</small>';
     });
+  }
+  // 佔位符換回公式:marked 輸出先解析成 DOM,只在文字節點換成 .vl-tex(公式原文先藏起來,MathJax 2 MB,慢網路會先露出 $T=0.497$,
+  // 排版完 texDone 拆掉);屬性裡(alt="…")放原文。不用字串位置猜是不是在標籤裡(屬性值有「>」會猜錯,巡檢 12-22 14:47)。
+  // 行內公式後面緊接的全形標點(、，。；：）」』！？)和公式包進同一個不換行的 span,標點不會自己掉到下一行行首
+  var TEX_PH = /\uE000(\d+)\uE001/g, TEX_PUNCT = /\uE000(\d+)\uE001([、，。；：）」』！？]*)/g;
+  function texBack(html, keep) {
+    var tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    [].forEach.call(tpl.content.querySelectorAll("*"), function (el) {
+      [].forEach.call(el.attributes, function (a) {
+        if (a.value.indexOf("\uE000") >= 0) a.value = a.value.replace(TEX_PH, function (m, i) { return keep[+i]; });
+      });
+    });
+    var tw = document.createTreeWalker(tpl.content, NodeFilter.SHOW_TEXT), nodes = [];
+    while (tw.nextNode()) if (tw.currentNode.nodeValue.indexOf("\uE000") >= 0) nodes.push(tw.currentNode);
+    nodes.forEach(function (tn) {
+      var s = tn.nodeValue, frag = document.createDocumentFragment(), last = 0, m;
+      TEX_PUNCT.lastIndex = 0;
+      while ((m = TEX_PUNCT.exec(s))) {
+        if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
+        var src = keep[+m[1]], tex = document.createElement("span");
+        tex.className = "vl-tex"; tex.textContent = src;
+        if (m[2] && src.slice(0, 2) !== "$$") {
+          // 包起來之後 Firefox 不會在 span 前面斷行(公式整段凸出畫面):前面補 <wbr> 留一個換行點,緊接左括號時不補
+          var prev = m.index > 0 ? s.charAt(m.index - 1) : "";
+          if (!/[（「『(\[]/.test(prev)) frag.appendChild(document.createElement("wbr"));
+          var nw = document.createElement("span");
+          nw.className = "vl-nw"; nw.style.whiteSpace = "nowrap";
+          nw.appendChild(tex); nw.appendChild(document.createTextNode(m[2])); frag.appendChild(nw);
+        } else {
+          frag.appendChild(tex);
+          if (m[2]) frag.appendChild(document.createTextNode(m[2]));
+        }
+        last = TEX_PUNCT.lastIndex;
+      }
+      if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last)));
+      tn.parentNode.replaceChild(frag, tn);
+    });
+    return tpl.innerHTML;
   }
   var mjQueue = Promise.resolve();
   // 排版完(成功或失敗)拆掉 .vl-tex:排好的公式或排不了的原文都露出來;拆成原本的子節點,版面跟沒包之前一樣
@@ -104,7 +140,14 @@
     el.querySelectorAll("mjx-container:not([display='true'])").forEach(function (m) {
       var box = m.parentElement;
       while (box && getComputedStyle(box).display === "inline") box = box.parentElement;
-      if (box && m.getBoundingClientRect().width > box.clientWidth) m.classList.add("vl-wide");
+      if (!box) return;
+      var nw = m.closest(".vl-nw"), mw = m.getBoundingClientRect().width;
+      if (nw && nw.getBoundingClientRect().width > box.clientWidth) {
+        // 公式加後面的標點比段落寬:公式改成可以左右滑,寬度扣掉標點,標點留在同一行(不掉到下一行行首,也不凸出畫面)
+        var pw = Math.ceil(nw.getBoundingClientRect().width - mw) + 2;
+        m.classList.add("vl-wide");
+        m.style.maxWidth = "calc(100% - " + pw + "px)";
+      } else if (mw > box.clientWidth) m.classList.add("vl-wide");
     });
   }
   function fmt(v) { var a = Math.abs(v); return a >= 1000 ? v.toFixed(1).replace(/\.0$/, "") : a >= 100 ? (+v.toFixed(2)).toString() : (+v.toPrecision(5)).toString(); }
@@ -515,7 +558,9 @@
         // 週數已經在圓圈裡;小字改放進度
         var done = 0; for (var k = 1; k <= (w.lessons || 0); k++) if (lessonDone(w.ch, k)) done++;
         var inner = '<span class="wn">' + w.ch + '</span><span>' + esc(w.title) + "<small>" + (w.ready ? "完成 " + done + " / " + w.lessons + " 課" : "準備中") + "</small></span>";
-        return "<li>" + (w.ready ? '<a class="vl-week" href="#/ch/' + w.ch + '">' + inner + "</a>" : '<div class="vl-week off" aria-disabled="true">' + inner + "</div>") + "</li>";
+        // 這一週對應課程網站第幾章(index.js 的 course,lab_build 從 chNN.json 的課程連結算):週卡下面一行淡色小字連過去
+        var cw = typeof w.course === "number" ? '<a class="vl-wcourse" href="../#/c/VIBRATION/steps/ch' + w.course + '" style="display:inline-block;min-height:24px;margin:2px 0 0 48px;font-size:13px;color:var(--muted, #6b7280)">對應課程第 ' + w.course + " 章</a>" : "";
+        return "<li>" + (w.ready ? '<a class="vl-week" href="#/ch/' + w.ch + '">' + inner + "</a>" : '<div class="vl-week off" aria-disabled="true">' + inner + "</div>") + cw + "</li>";
       }).join("") + "</ol>" +
       '<div class="vl-card vl-muted"><b style="color:var(--text)">作答紀錄存在哪裡？</b><br>只存在這台裝置的瀏覽器（localStorage），不會上傳，也沒有帳號。換手機或清除瀏覽資料後會重新開始。' +
       '<div style="margin-top:8px"><button type="button" class="vl-btn ghost" id="vl-reset">清除我的作答紀錄</button></div></div>';
@@ -680,5 +725,5 @@
 
   window.addEventListener("hashchange", route);
   route();
-  window.__lab = { parseNum: parseNum, within: within };   // 給測試用
+  window.__lab = { parseNum: parseNum, within: within, md: md };   // 給測試用
 })();
