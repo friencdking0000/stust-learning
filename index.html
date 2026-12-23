@@ -52,7 +52,8 @@
 </div>
 
 <script>
-  // 載入提示:data.js / app.js 真的載入失敗(onerror)→ 立刻「載入失敗」;15 秒還沒畫面 → 只說「還在下載」(慢網路常見),資料到了 app.js 照樣蓋掉
+  // 載入提示:data/index.js / app.js 真的載入失敗(onerror)→ 立刻「載入失敗」;15 秒還沒畫面 → 只說「還在下載」(慢網路常見),資料到了 app.js 照樣蓋掉;
+  // app.js 跑完(stustAppOK)就不管:進課、搜尋時的「下載中…」由 app.js 自己的 15 秒提示(slowArm)處理
   (function () {
     var u = location.href.split("#"), ext = u[0] + (u[0].indexOf("?") < 0 ? "?" : "&") + "openExternalBrowser=1" + (u[1] ? "#" + u[1] : "");
     function bootBox(cls, role, title, text) {
@@ -67,7 +68,7 @@
         : "網路中斷或檔案沒有下載成功。請重新整理；在 LINE 裡打開的話，改用瀏覽器開會比較穩。");
     };
     setTimeout(function () {
-      if (document.querySelector("#main .boot")) bootBox("boot-wait", "status", "資料還在下載，請稍候", "網路比較慢時要等久一點，下載完成會自動顯示。等很久都沒出現，再按重新整理。");
+      if (!window.stustAppOK && document.querySelector("#main .boot")) bootBox("boot-wait", "status", "資料還在下載，請稍候", "網路比較慢時要等久一點，下載完成會自動顯示。等很久都沒出現，再按重新整理。");
     }, 15000);
   })();
 </script>
@@ -81,12 +82,11 @@
 </script>
 <script src="mathjax-tex-svg.js?v=d4295dc3" id="MathJax-script" async onerror="window.__mjErr=1"></script>   <!-- 404 / 斷線:app.js 啟動時就知道,不用等逾時 -->
 <script src="marked.min.js?v=3e7e7d7f"></script>
-<script src="data.js?v=ca4a4a61" onerror="stustBootFail()"></script>
-<script src="data/index.js?v=44f48ed9" onerror="window.SITE_INDEX=null"></script>
-<script src="app.js?v=9fc2a3c2" onerror="stustBootFail()"></script>
+<script src="data/index.js?v=8a0afa93" onerror="stustBootFail()"></script>   <!-- 首頁摘要(約 13 KB);各課完整資料進那門課才載 data/<課>.js(app.js ensureCourse) -->
+<script src="app.js?v=cbf0ee4a" onerror="stustBootFail()"></script>
 <script>
   // app.js 跑到最後才設 stustAppOK;語法錯誤或啟動時丟例外 → 不會永遠停在「載入中 / 還在下載」
-  // (data.js / app.js 下載失敗時 onerror 已經顯示網路版的提示,不蓋掉)
+  // (data/index.js / app.js 下載失敗時 onerror 已經顯示網路版的提示,不蓋掉)
   if (!window.stustAppOK && !document.querySelector("#main .boot-fail")) stustBootFail("js");
 </script>
 </body>

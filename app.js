@@ -1,6 +1,21 @@
 (function () {
   "use strict";
-  var D = window.SITE_DATA || { courses: [] };
+  // 資料(2026-12-22 按課程拆檔第一輪):首頁只載 data/index.js(各課摘要,約 13 KB)。每門課先是「摘要殼」(_stub),
+  // 進那門課(或搜尋)時 ensureCourse 才載 data/<課>.js,把完整資料併進同一個物件。舊的整包 data.js 有載到就照舊直接用
+  var D = window.SITE_DATA || fromIndex(window.SITE_INDEX) || { courses: [] };
+  window.SITE_DATA = D;   // 同一個物件(主控台、測試直接讀改;課程載入後就是完整資料)
+  // 摘要殼:steps 先用 learningPath(章號、標題和完整資料的 steps 一一對應,build 端相同來源),notes 先只有標題,
+  // 首頁進度、側欄、別課連結的代號(stepTok / noteTok)不用等完整資料;例題數、術語數看 counts
+  function fromIndex(ix) {
+    if (!ix || !ix.courses || !ix.courses.length) return null;
+    return { generated: ix.generated, courseCount: ix.courseCount, crossMap: ix.crossMap, courses: ix.courses.map(function (x) {
+      var c = {}; for (var k in x) if (Object.prototype.hasOwnProperty.call(x, k)) c[k] = x[k];
+      c._stub = true;
+      c.steps = (x.learningPath || []).map(function (s) { return { step: s.step, title: s.title }; });
+      c.notes = (x.noteTitles || []).map(function (t) { return { title: t }; });
+      return c;
+    }) };
+  }
   // 私人論文對照:只有本機 site/private.js 存在時才有(gitignore、不發布;公開版沒有任何論文資料或登入入口)
   var PRIV = window.PRIVATE || null;
   var main = document.getElementById("main");
@@ -311,6 +326,8 @@
   var NOEMO_RE; try { NOEMO_RE = new RegExp("[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0F}]\\s*", "gu"); } catch (e) { NOEMO_RE = /(?:\ud83c[\udc00-\udfff]|\ud83d[\udc00-\udfff]|\ud83e[\udc00-\udeff]|[\u2600-\u27bf\u2b00-\u2bff\ufe0f])\s*/g; }
   function noEmo(s) { return String(s).replace(NOEMO_RE, "").trim(); }
   function byId(id) { for (var i = 0; i < D.courses.length; i++) if (D.courses[i].id === id) return D.courses[i]; return null; }
+  // 摘要殼的數量(首頁課卡):完整資料到了就直接數
+  function cnt(c, k) { return c._stub ? +((c.counts || {})[k] || 0) : null; }
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
   /* ---------- progress (localStorage) ---------- */
@@ -629,13 +646,27 @@
   // 網址裡壞掉的 % 編碼(例如 #/c/x/%E0%A4):decodeURIComponent 會丟例外,tutorSync / highlight / renderCourse 都會用到
   function hashOK() { try { decodeURIComponent(location.hash); return true; } catch (e) { return false; } }
   function render() {  // 重畫目前網址的頁面(不動抽屜;搜尋字數不足時用它還原)
-    inSearch = false;
+    inSearch = false; searchWait = false; slowClear();
     if (!hashOK()) history.replaceState(null, "", "#/");
     var sm = location.hash.match(/^#\/search\/(.*)$/);   // 搜尋結果頁:上一頁回來時把字填回搜尋框再搜一次
     if (sm) {
       var sq = decodeURIComponent(sm[1]).trim();
       if (skey(sq).length >= 2) { tutorSync(); search.value = sq; doSearch(); return; }
       history.replaceState(null, "", "#/");
+    }
+    // 這門課還只有摘要:先載 data/<課>.js(和 PI 資料庫),到了再畫;中途換頁就不畫舊的那頁
+    var lm = location.hash.match(/^#\/c\/([^/]+)/), lc = lm && byId(decodeURIComponent(lm[1]));
+    if (lc && lc._stub) {
+      var want = location.hash;
+      setTitle([lc.title]);
+      main.innerHTML = '<p class="boot" role="status">' + esc(lc.title) + "：課程資料下載中…</p>";
+      highlight(); tutorIdle();   // 助教鈕不沿用上一頁;載完 render() → tutorSync() 再顯示
+      // 連線卡住(onload/onerror 都不來)時 15 秒給重試;重試先丟掉卡住的那次,換網址 ?r=N 重抓
+      slowArm(function () { return location.hash === want && lc._stub; }, function () { resetLoads(lc); render(); });
+      ensureCourse(lc).then(function () { if (location.hash === want) render(); }, function () {
+        if (location.hash === want) { slowClear(); uLoadFail(main, "課程資料沒有下載成功", render); }
+      });
+      return;
     }
     tutorSync();
     var um = location.hash.match(/^#\/c\/([^/]+)\/u\/(\d+)(?:\/([\w.-]+))?/), uc = um && byId(decodeURIComponent(um[1]));
@@ -666,11 +697,11 @@
       '<div class="cards">' + D.courses.map(function (c) {
         var pr = courseProg(c);
         var prog = pr.total ? '<div class="progwrap"><div class="progbar" style="width:' + pr.pct + '%"></div></div><div class="progtxt">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + "%）</div>" : "";
-        var np = allProblems(c).length;
+        var np = c._stub ? cnt(c, "problems") : allProblems(c).length;
         var lab = labHomeLink(c);
         return (lab ? '<div class="card-cell">' : "") +
           '<a class="card" href="#/c/' + encodeURIComponent(c.id) + '"><div class="card-top"><h3>' + esc(c.title) + "</h3></div><p>" + esc(c.summary) + "</p>" + prog +
-          (np ? '<div class="progtxt pt-gl"><span class="pt-in"><span class="pt-a">例題 ' + np + " 題（原教材 " + allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length + "&nbsp;· 其餘依講義改編）</span><span class=\"nw\">" + (c.glossary || []).length + " 條術語註釋</span></span></div>" : "") +
+          (np ? '<div class="progtxt pt-gl"><span class="pt-in"><span class="pt-a">例題 ' + np + " 題（原教材 " + (c._stub ? cnt(c, "probOrig") : allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length) + "&nbsp;· 其餘依講義改編）</span><span class=\"nw\">" + (c._stub ? cnt(c, "glossary") : (c.glossary || []).length) + " 條術語註釋</span></span></div>" : "") +
           '<div class="chips">' + c.topics.slice(0, 3).map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("") +
           (c.topics.length > 3 ? '<span class="chip more">+' + (c.topics.length - 3) + "</span>" : "") + "</div></a>" +
           (lab ? lab + "</div>" : "");
@@ -1677,17 +1708,68 @@
   }
   // 題目裡 (a)(b)…、(i)(ii)… 開頭的行各自成段(原本只是換行,手機上小題黏在一起)
   function uSubparts(q) { return String(q || "").replace(/\n(?=\((?:[a-h]|i{1,3}|iv|vi{0,3}|ix|x)\)\s?)/g, "\n\n"); }
-  var dataLoads = {};
+  var dataLoads = {}, dataTry = {};
+  // 網址:?v=版本;重試過就加 r=次數(弱網截斷的檔可能還在快取裡,換網址才會重新下載)
+  function dataSrc(f) { var q = []; if (f.v) q.push("v=" + encodeURIComponent(f.v)); if (dataTry[f.file]) q.push("r=" + dataTry[f.file]); return f.file + (q.length ? "?" + q.join("&") : ""); }
   function loadData(f) {   // f = {file, v}:插 <script>,同一檔只下載一次;失敗可以重試
     if (!f || !f.file || !/^data\/[\w.-]+\.js$/.test(f.file)) return Promise.reject(new Error("bad file"));
-    var src = f.file + (f.v ? "?v=" + encodeURIComponent(f.v) : "");
+    var src = dataSrc(f);
     if (dataLoads[src]) return dataLoads[src];
     return (dataLoads[src] = new Promise(function (ok, bad) {
-      var s = document.createElement("script"); s.src = src;
+      var s = document.createElement("script"); s.src = src; s.setAttribute("data-load", src);
       s.onload = function () { ok(); };
-      s.onerror = function () { delete dataLoads[src]; s.parentNode.removeChild(s); bad(new Error(src)); };
+      s.onerror = function () { dropData(f); bad(new Error(src)); };
       document.head.appendChild(s);
     }));
+  }
+  // 載入不算數:清掉快取的 promise 和 <script>,下次重試換網址重新下載。
+  // 弱網下載到一半斷掉時,截斷的檔照樣觸發 onload(只是語法錯誤、什麼都沒定義),所以 ensureCourse 也要呼叫
+  function dropData(f) {
+    var src = dataSrc(f), s = document.querySelector('script[data-load="' + src + '"]');
+    delete dataLoads[src]; if (s && s.parentNode) s.parentNode.removeChild(s);
+    dataTry[f.file] = (dataTry[f.file] || 0) + 1;
+  }
+  // 一門課的完整資料:data/<課>.js 載完併進摘要殼(同一個物件,別處拿著的參照照樣有效);
+  // 這門課有 PI 資料庫(counts.lib)就一起載 data/library.js
+  function ensureCourse(c) {
+    if (!c || !c._stub) return Promise.resolve(c);
+    var ix = window.SITE_INDEX || {}, needLib = cnt(c, "lib") > 0 && !D.library && ix.library;
+    return Promise.all([loadData({ file: c.file, v: c.v }), needLib ? loadData(ix.library) : null]).then(function () {
+      var full = (window.SITE_COURSE || {})[c.id];
+      if (!c._stub) return c;   // 同時有兩個呼叫:另一個已經併好了
+      // 兩個檔都可能被截斷:都檢查、都丟掉再 throw,按一次重試就兩個一起重抓
+      var badLib = needLib && !window.SITE_LIBRARY;
+      if (badLib) dropData(ix.library);
+      if (!full) dropData({ file: c.file, v: c.v });
+      if (badLib || !full) throw new Error(!full ? "no course " + c.id : "no library");
+      if (needLib && window.SITE_LIBRARY) { D.library = window.SITE_LIBRARY.library; D.libGloss = window.SITE_LIBRARY.libGloss; }
+      for (var k in full) if (Object.prototype.hasOwnProperty.call(full, k)) c[k] = full[k];
+      delete c._stub; delete c.noteTitles;
+      return c;
+    });
+  }
+  function ensureAll(each) { return Promise.all(D.courses.map(function (c) { return ensureCourse(c).then(function (x) { if (each) each(); return x; }); })); }
+  // 卡住的下載(還沒成功的那幾個檔)丟掉,下一次 ensureCourse 換網址重抓
+  function resetLoads(c) {
+    if (!c || !c._stub) return;
+    var ix = window.SITE_INDEX || {}, cf = { file: c.file, v: c.v };
+    if (dataLoads[dataSrc(cf)]) dropData(cf);
+    if (!D.library && ix.library && dataLoads[dataSrc(ix.library)]) dropData(ix.library);
+  }
+  // 下載 15 秒還沒好:在「下載中…」下面加說明和重試鈕(still():還在等同一件事)
+  var slowT = 0;
+  function slowClear() { clearTimeout(slowT); slowT = 0; }
+  function slowArm(still, retry) {
+    slowClear();
+    slowT = setTimeout(function () {
+      slowT = 0;
+      if (!still() || main.querySelector(".boot-wait")) return;
+      var d = document.createElement("div");
+      d.className = "boot-wait"; d.setAttribute("role", "status");
+      d.innerHTML = "<h2>網路較慢，還在下載</h2><p>下載完成會自動顯示。等很久都沒出現，可以按重試重新下載。</p>" + '<p class="bf-acts"><button type="button">重試</button></p>';
+      d.querySelector("button").addEventListener("click", retry);
+      main.appendChild(d);
+    }, 15000);
   }
   function uLoadFail(box, msg, retry) {
     box.innerHTML = '<div class="boot-fail" role="alert"><h2>' + esc(msg) + '</h2><p>網路中斷或檔案沒有下載成功。</p><p class="bf-acts"><button type="button">重試</button></p></div>';
@@ -2323,6 +2405,7 @@
 
   /* ---------- search ---------- */
   var sidx = null, inSearch = false, preHash = "";
+  var searchWait = false, allP = null;   // 搜尋資料下載中(畫面是「搜尋資料下載中…」);allP:進行中的 ensureAll,連續打字只掛一次
   // 摘要用純文字:去掉 markdown 連結/表格與 $;常見 LaTeX 指令換成 Unicode,不認得的整個刪掉(不留指令名),保留原文大小寫
   var TEX_U = {
     alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "θ", iota: "ι", kappa: "κ",
@@ -2572,18 +2655,40 @@
   var searchT = 0;
   search.addEventListener("input", function (e) { clearTimeout(searchT); if (e.isComposing) return; searchT = setTimeout(doSearch, 150); });
   search.addEventListener("compositionend", function () { clearTimeout(searchT); doSearch(); });
+  function loadedN() {   // 搜尋下載中:已載幾門課
+    var el = main.querySelector(".boot-n"); if (!el) return;
+    el.textContent = "（已載 " + D.courses.filter(function (c) { return !c._stub; }).length + "／" + D.courses.length + " 課）";
+  }
   function doSearch() {
     var raw = search.value.trim(), Q = searchQuery(raw), q = Q.q;   // 比對用的 key(見 keyCh、searchQuery)
     if (raw && sidebar.classList.contains("open")) setMenu(true, true);  // 手機:抽屜只留搜尋框;字刪光也維持,直到關閉
     if (q.length < 2) {    // 字數不足:只還原頁面,不關抽屜
       if (/^#\/search\//.test(location.hash)) history.replaceState(null, "", preHash || "#/");
-      if (inSearch) render();
+      if (inSearch || searchWait) render();   // 下載中把字刪光:也要畫回原頁
       return;
     }
     // 結果寫進網址 #/search/<字>:手機點結果再按上一頁,能回到結果。剛進搜尋 push 一筆(上一頁回到原本的頁),之後打字只 replace
     var sh0 = "#/search/" + encodeURIComponent(raw), cur = location.hash.match(/^#\/search\/(.*)$/);
     if (!cur) { preHash = location.hash || "#/"; history.pushState(null, "", sh0); }
     else if (decodeURIComponent(cur[1]) !== raw) history.replaceState(null, "", sh0);
+    // 搜尋要全部課程的內文:第一次搜尋時把還沒載的課都載進來(第二輪改成另外產生的搜尋索引)
+    if (D.courses.some(function (c) { return c._stub; })) {
+      searchWait = true;
+      main.innerHTML = '<p class="boot" role="status">搜尋資料下載中…<span class="boot-n"></span></p>';
+      loadedN();
+      if (!slowT) slowArm(function () { return searchWait && /^#\/search\//.test(location.hash); }, function () {
+        D.courses.forEach(resetLoads); allP = null; doSearch();
+      });
+      if (!allP) { var myP = allP = ensureAll(loadedN).then(function () {
+        if (allP === myP) allP = null;   // 重試過就有新的 allP,舊的這個別清掉它
+        sidx = null;
+        if (/^#\/search\//.test(location.hash)) { slowClear(); doSearch(); } else if (searchWait) render();
+      }, function () {
+        if (allP === myP) allP = null;
+        if (/^#\/search\//.test(location.hash)) { slowClear(); uLoadFail(main, "搜尋資料沒有下載成功", doSearch); } else if (searchWait) render();
+      }); }
+      return;
+    }
     if (!sidx) buildIndex();
     if (!inSearch) {
       window.scrollTo(0, 0);  // 從頁面中段開始打字:捲回頂端看得到「搜尋:」標題
@@ -2746,6 +2851,10 @@
   function tutorModel() { var m = lsGet(TM); return MODELS.some(function (x) { return x[0] === m; }) ? m : MODELS[0][0]; }
   function tutorEl(sel) { return tutorBox.querySelector(sel); }
 
+  function tutorIdle() {   // 課程資料下載中:藏起助教鈕與面板(不用 tutorShow:它會把焦點移到這顆藏起來的鈕)
+    T.open = false; tutorBox.classList.add("hidden"); tutorBtn.classList.remove("on"); tutorBtn.setAttribute("aria-expanded", "false");
+    tutorBtn.classList.add("hidden"); document.documentElement.classList.remove("tb-on");
+  }
   function tutorSync() {   // route() 每次換頁呼叫:跟著目前的課程/章節走,換章就清空對話
     var m = location.hash.match(/^#\/c\/([^/]+)(?:\/(\w+))?(?:\/([^/]+))?/), c = m && byId(decodeURIComponent(m[1]));
     tutorBtn.classList.toggle("hidden", !c); document.documentElement.classList.toggle("tb-on", !!c); tutorFitSoon();   // 換頁後捲軸可能出現或消失,內文寬度跟著變

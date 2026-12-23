@@ -558,9 +558,12 @@
         // 週數已經在圓圈裡;小字改放進度
         var done = 0; for (var k = 1; k <= (w.lessons || 0); k++) if (lessonDone(w.ch, k)) done++;
         var inner = '<span class="wn">' + w.ch + '</span><span>' + esc(w.title) + "<small>" + (w.ready ? "完成 " + done + " / " + w.lessons + " 課" : "準備中") + "</small></span>";
-        // 這一週對應課程網站第幾章(index.js 的 course,lab_build 從 chNN.json 的課程連結算):週卡下面一行淡色小字連過去
-        var cw = typeof w.course === "number" ? '<a class="vl-wcourse" href="../#/c/VIBRATION/steps/ch' + w.course + '" style="display:inline-block;min-height:24px;margin:2px 0 0 48px;font-size:13px;color:var(--muted, #6b7280)">對應課程第 ' + w.course + " 章</a>" : "";
-        return "<li>" + (w.ready ? '<a class="vl-week" href="#/ch/' + w.ch + '">' + inner + "</a>" : '<div class="vl-week off" aria-disabled="true">' + inner + "</div>") + cw + "</li>";
+        // 這一週對應課程網站第幾章(index.js 的 course,lab_build 從 chNN.json 的課程連結算):連結放在週卡底部(lab.css .has-c),點擊區只有文字寬
+        // 連結文字寫章名(lab_build 從課程網站 data/index.js 帶進 courseTitle),沒有章名才寫「第 N 章」;箭頭用 Lucide arrow-right,和頂列「← 課程」同一套
+        var cw = typeof w.course === "number" ? '<a class="vl-wcourse" href="../#/c/VIBRATION/steps/ch' + w.course + '" title="課程網站第 ' + w.course + ' 章"><span class="vl-wct">' +
+          (w.courseTitle ? '對應課程：<span class="vl-wcn">' + esc(w.courseTitle) : '<span class="vl-wcn">對應課程第 ' + w.course + " 章") +
+          '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span></span></a>' : "";
+        return (cw ? '<li class="has-c">' : "<li>") + (w.ready ? '<a class="vl-week" href="#/ch/' + w.ch + '">' + inner + "</a>" : '<div class="vl-week off" aria-disabled="true">' + inner + "</div>") + cw + "</li>";
       }).join("") + "</ol>" +
       '<div class="vl-card vl-muted"><b style="color:var(--text)">作答紀錄存在哪裡？</b><br>只存在這台裝置的瀏覽器（localStorage），不會上傳，也沒有帳號。換手機或清除瀏覽資料後會重新開始。' +
       '<div style="margin-top:8px"><button type="button" class="vl-btn ghost" id="vl-reset">清除我的作答紀錄</button></div></div>';

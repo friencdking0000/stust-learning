@@ -169,3 +169,16 @@ a.vl-week:hover{border-color:var(--accent)}
 @keyframes vl-tex-show{to{visibility:visible}}
 .vl-mjfail .vl-tex{visibility:visible}
 .vl-imghint{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+/* 學習站首頁週卡的課程連結(巡檢 12-22 22:47、12-23 06:47):外框畫在 li 上,週卡連結(上半部)和「對應課程：章名」(下方一行)看起來是同一張卡;
+   課程連結在一般排版裡,章名長(桌機三欄卡片約 270px 寬)時自然折行、不截字;點擊區只有文字寬 */
+.vl-weeks li.has-c{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface)}
+.vl-weeks li.has-c:hover{border-color:var(--accent)}
+.vl-weeks li.has-c>.vl-week{flex:1;border:0;background:transparent;padding-bottom:0}
+.vl-wcourse{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 58px);min-height:40px;margin:0 8px 2px 50px;padding:0 6px;border-radius:var(--r-sm);font-size:13px;font-weight:600;line-height:1.35;color:var(--accent-ink);text-decoration:none}
+.vl-wcourse .vl-wct{min-width:0}
+.vl-wcourse .vl-wcn{display:inline-block}   /* 章名整塊:放不下就整個換到下一行,不從「單自／由度」中間斷 */
+.vl-wcourse svg{display:inline-block;vertical-align:-2px;margin-left:4px}   /* 箭頭跟著最後一個字,章名折行時不會飄到最右邊 */
+.vl-wcourse:hover{text-decoration:underline;text-underline-offset:3px}
+@media (max-width:600px){
+  .vl-wcourse{min-height:44px}
+}
