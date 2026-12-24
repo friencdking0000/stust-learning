@@ -5,7 +5,7 @@ Physical Metallurgy & Materials Science
 從微結構、凝固、成核、晶粒與晶界，到強化機制、鑄件缺陷、合金與相、相圖判讀（含槓桿法則與五張核心相圖），再到金相分析實務。
 
 - 網站頁面：https://friencdking0000.github.io/stust-learning/#/c/PHYSICAL
-- 資料產出：2026-12-24 12:01
+- 資料產出：2026-12-24 22:36
 - 公式索引：[formulas.md](formulas.md)
 - 參考文獻索引：[references.md](references.md)
 - 術語表：[glossary.md](glossary.md)

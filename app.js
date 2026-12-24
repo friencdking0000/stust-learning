@@ -29,9 +29,31 @@
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
   // 先把 $$..$$ / \[..\] / \(..\) / $..$ 換成佔位符,避免 marked 吃掉反斜線與底線,渲染後再放回給 MathJax
   var MATH_RE = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?![\s$])[^$\n]+?\$/g;
+  // 粗體結尾是全形標點、後面直接接中文時(「是**強化機制（strengthening mechanism）**中」),CommonMark 不算結尾,** 會原樣露出;
+  // marked 也會把「**鋼…%**；**鑄鐵…%**」配錯對。marked 之前把同一行裡成對的 **X** 換成 <strong>X</strong>(裡面照樣解析 markdown,輸出和原本的粗體一樣)。
+  // 不碰:``` / ~~~ 程式碼區塊、`行內程式碼`、網址、***、跳脫的 \**、頭尾是空白的 ** x **(公式在呼叫前已換成佔位符)
+  function cjkStrong(s) {
+    if (s.indexOf("**") < 0) return s;
+    var keep = [], hide = function (m) { keep.push(m); return "\uE020" + (keep.length - 1) + "\uE021"; };
+    s = s.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|(?![\s\S]))|(?![\s\S]))/gm, hide)
+      .replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, hide)
+      .replace(/https?:\/\/[^\s<>()\uE020]+/g, hide);
+    // 第二行以後行首的 <strong> 會被 marked 當成 HTML 區塊、切斷清單:那種位置只在 CommonMark 會失敗時才換(結尾 ** 前是標點、後面接文字;
+    // 裡面夾著單個 *,如 r*),前面補一個零寬空白讓它不在行首;其他位置一律換(輸出和 marked 原本的粗體一樣,配錯對的也會修好)
+    var P = /[!-\/:-@\[-`{-~\u00a1-\u00bf\u2010-\u2027\u2030-\u205e\u2190-\u2bff\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/;
+    s = s.replace(/(^|[^*\\])\*\*(?![\s*])([^\n]*?[^\s*\\])\*\*(?!\*)/g, function (m, a, x, at, str) {
+      var k = at + a.length;
+      if (k === 0 || !/(^|\n)[ \t]*$/.test(str.slice(0, k))) return a + "<strong>" + x + "</strong>";
+      var nx = str.charAt(at + m.length), x1 = x.charAt(x.length - 1);
+      var bad = (P.test(x1) && nx && !/\s/.test(nx) && !P.test(nx)) || (x.replace(/\*\*/g, "").split("*").length % 2 === 0);
+      return bad ? a + "\u200b<strong>" + x + "</strong>" : m;
+    });
+    return s.replace(/\uE020(\d+)\uE021/g, function (m, i) { return keep[+i]; });
+  }
   function md(t, br) {
     if (!t) return "";
     var maths = [], s = String(t).replace(MATH_RE, function (m) { maths.push(m); return "@@MATH" + (maths.length - 1) + "@@"; });
+    s = cjkStrong(s);
     var html = null;
     try { if (window.marked) html = marked.parse ? marked.parse(s, br ? { breaks: true } : undefined) : marked(s); } catch (e) {}
     if (html === null) html = "<pre>" + esc(s) + "</pre>";
@@ -121,8 +143,6 @@
     me.addEventListener("load", function () { if (!(window.MathJax && MathJax.version)) bad(); });
     document.head.appendChild(me);
   }
-  // 進一門還沒載的課:有公式的課先開始下載 MathJax,和課程檔同時抓(counts.math 是 0 的課不載;摘要還沒有這個欄位時當作有)
-  function mjPrefetch(c) { if (!mjReady() && !(c.counts && c.counts.math === 0)) mjLoad(); }
   function mjReady() { return !!(window.MathJax && MathJax.typesetPromise); }
   function whenMJ() {
     if (mjReady()) return Promise.resolve();
@@ -668,7 +688,7 @@
     if (lc && lc._stub) {
       var want = location.hash, gen = ++loadGen;   // gen:重試(render 再跑一次)之後,舊那次的成功 / 失敗都不算
       setTitle([lc.title]);
-      mjPrefetch(lc);
+      // 不在這裡預載 MathJax:慢網路下它(約 660 KB gzip)會和課程檔搶頻寬,內容晚出現;第一次排到公式時才下載(typeset → whenMJ → mjLoad)
       main.innerHTML = '<p class="boot" role="status">' + esc(lc.title) + "：課程資料下載中…</p>";
       highlight(); tutorIdle();   // 助教鈕不沿用上一頁;載完 render() → tutorSync() 再顯示
       // 連線卡住(onload/onerror 都不來)時 15 秒給重試;重試先丟掉卡住的那次,換網址 ?r=N 重抓
