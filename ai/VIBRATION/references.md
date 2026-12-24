@@ -1,6 +1,6 @@
 # 模態理論 / 精密機械振動診斷 參考文獻與原始教材索引
 
-依各章筆記的「原始教材及參考文獻／出處／來源」段落整理；網站沒有轉載講義全文，講義原檔不公開。
+依各章筆記的「原始教材及參考文獻／出處／來源」段落整理。課程講義 PDF 原檔不公開；網站以頁面截圖引用部分講義頁，著作權屬原作者。
 
 ## 第 0 章 振動工程數學基礎 — 出處
 
@@ -91,7 +91,7 @@
 
 ## 第 0 章 振動工程數學基礎 — 出處
 
-- dB 的定義（功率比用 $10\log_{10}$，振幅比因功率正比於振幅平方而用 $20\log_{10}$；FRF 取 dB 是工程慣例）、常用 dB 值表：改寫自 MIT 2.161 Signal Processing: Continuous and Discrete（D. Rowell，Fall 2008），Lecture 6 講義 p.6-3，MIT OpenCourseWare，https://ocw.mit.edu/courses/2-161-signal-processing-continuous-and-discrete-fall-2008/ ，CC BY-NC-SA 4.0。改了什麼：只取定義與換算表，用自己的話重寫，加上振動量的例子、十倍頻與八度。
+- dB 的定義（功率比用 $10\log_{10}$，振幅比因功率正比於振幅平方而用 $20\log_{10}$；FRF 取 dB 是工程慣例）、常用 dB 值表：改寫自 MIT 2.161 Signal Processing: Continuous and Discrete（D. Rowell，Fall 2008），Lecture 6 講義 p.6-3–6-4，MIT OpenCourseWare，https://ocw.mit.edu/courses/2-161-signal-processing-continuous-and-discrete-fall-2008/ ，CC BY-NC-SA 4.0。改了什麼：只取定義與換算表，用自己的話重寫，加上振動量的例子、十倍頻與八度。
 - VC 曲線以 dB re 1 µin/s 表示、VC-C 為 500 µin/s：講義 `2-精密機械振動診斷與改善實例113-1.pdf` p.5–6。
 - 八音頻帶、對數與線性頻率軸：講義 `5-頻率分析113-1.pdf` p.16、p.19–23（第 07 章會詳細講）。
 - 十倍頻斜率的推導、計算範例：自己撰寫。

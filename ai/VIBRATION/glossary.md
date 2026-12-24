@@ -10,7 +10,7 @@
 - **過阻尼**（overdamped）：ζ>1;兩個負實數極點,不振盪、緩慢回到平衡。
 - **欠阻尼**（underdamped）：ζ<1;共軛複數極點 σ±jω,振盪並指數衰減(中文講義稱輕阻尼)。
 - **極點**（pole）：轉移函數分母(特徵方程式)的根 λ=σ±jω;實部為衰減、虛部為振盪頻率。
-- **特徵方程式**（characteristic equation）：Ms²+Cs+K=0(MDOF 為 |[K]+s²[M]|=0),其根即極點/特徵值。
+- **特徵方程式**（characteristic equation）：Ms²+Cs+K=0(MDOF 為 |[M]s²+[C]s+[K]|=0；無阻尼時簡化為 |[K]+s²[M]|=0),其根即極點/特徵值。
 - **系統阻抗**（system impedance）：B(s)=Ms²+Cs+K,B(s)X(s)=F(s);其反矩陣即轉移函數。
 - **轉移函數**（transfer function）：H(s)=X(s)/F(s)=1/B(s);MDOF 為 [H(s)]=[B(s)]⁻¹。
 - **頻率響應函數**（FRF、frequency response function）：轉移函數在 s=jω 上的值;實驗上實際量測的就是 FRF。
@@ -53,7 +53,7 @@
 - **不平衡**（unbalance）：主慣性軸偏離旋轉軸,產生與轉速同步(1×)的離心力 F=mrω²。
 - **力耦不平衡**（couple unbalance）：主慣性軸在質心處與旋轉軸傾斜相交;兩端反相,須雙平面平衡。
 - **試重**（trial mass）：已知質量,用來量測轉子響應以推算校正質量。
-- **平衡品質等級**（ISO 1940）：G=e×ω(mm/s),規範剛性轉子的允許殘留不平衡。
+- **平衡品質等級**（ISO 1940）：G=e×ω(mm/s),規範剛性轉子的允許殘留不平衡（講義用 ISO 1940；該標準已於 2016 年由 ISO 21940-11 取代，G 等級沿用）。
 - **錯位**（misalignment、Misalignment）：聯軸器兩軸心不共線(角度/平行/混合),常見 2× 與軸向振動。
 - **振動準則曲線**（VC curve、VC 曲線）：精密設備容許的 1/3 octave RMS 速度規格:VC-A 50、VC-B 25、VC-C 12.5、VC-D 6、VC-E 3 µm/s。
 - **Rayleigh 波**：沿地表傳播的表面波;點源有幾何擴散 √(R1/R2) 加材料衰減 e^(−αΔR)。

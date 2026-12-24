@@ -332,7 +332,7 @@
     box.appendChild(ctr);
     var rd = h("div", { class: "vl-read", "aria-live": "polite" });
     box.appendChild(rd);
-    box.appendChild(h("div", { class: "cap" }, "初始位移 1 mm、初速 0 放手。實線是 x(t)，虛線是包絡線 e^(−ζωₙt)；ζ = 0 時振幅不會衰減。"));
+    box.appendChild(h("div", { class: "cap" }, "初始位移 1 mm、初速 0 放手。實線是 x(t)，虛線 e^(−ζωₙt) 是通過各峰值的衰減曲線（真正的包絡線要再乘 1/√(1−ζ²)）；ζ = 0 時振幅不會衰減。"));
     function draw() {
       var m = sl.m.get(), k = sl.k.get() * 1e3, z = sl.z.get(), wn = Math.sqrt(k / m), fn = wn / (2 * Math.PI), wd = wn * Math.sqrt(1 - z * z), fd = wd / (2 * Math.PI);
       var t1 = 6 / fn, hide = inQuestion ? (cfg.hide || []) : [];

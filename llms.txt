@@ -1,5 +1,5 @@
 # STUST Learning
-> 南台科大機械所課程的互動學習網站；靜態 Markdown 版教材給 AI 讀。資料產出：2026-12-18 23:01
+> 南台科大機械所課程的互動學習網站；靜態 Markdown 版教材給 AI 讀。資料產出：2026-12-24 12:01
 
 - [AI_README](https://friencdking0000.github.io/stust-learning/AI_README.md): 網站結構與使用說明
 - [全部課程索引](https://friencdking0000.github.io/stust-learning/ai/index.md)

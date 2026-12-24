@@ -84,13 +84,13 @@
   // 最多等 120 次 × 0.5 秒(約 60 秒):MathJax 卡住又沒觸發 error 就停止輪詢,畫面維持原文;script 的 load 監聽只加一次(mjChk 指向目前這輪的 chk)
   var mjWatching = false, mjChk = null, MJ_TRIES = 120;
   function mjWatch() {
-    if (mjWatching || window.__mjErr) return;
+    if (mjWatching || !mjS) return;   // 沒有 script(還沒載 / 失敗已移除):沒東西可等,下次 typeset 會重插
     mjWatching = true;
     var n = 0, t = setInterval(chk, 500);
     function stop() { clearInterval(t); mjWatching = false; mjChk = null; }
     function chk() {
       if (!mjWatching || mjChk !== chk) return;
-      if (window.__mjErr || ++n > MJ_TRIES) { stop(); return; }
+      if (!mjS || ++n > MJ_TRIES) { stop(); return; }
       var st = window.MathJax && MathJax.startup;
       if (!st || !st.promise) return;
       clearInterval(t); mjChk = null;
@@ -105,29 +105,33 @@
     mjFail = false;
     typeset(document.body);   // 還是原文的區塊先藏原始碼(texPend)再排;畫面外延後排版的卡照舊等捲到附近
   }
-  var mjS = document.getElementById("MathJax-script");
-  if (mjS) mjS.addEventListener("error", function () { window.__mjErr = 1; texFail(); });
-  if (window.__mjErr) texFail();   // index.html onerror 比這裡早:啟動時就看到失敗
+  // MathJax(約 690 KB)只在頁面真的有公式時才下載:首頁、沒有公式的頁面不載(巡檢 12-23);第一次 typeset 到公式才插入 script
+  // 載入失敗(404 / 斷線):立刻顯示原文,移除這個 script;下一次 typeset 到公式再插一次(網址加 ?r=N,避開壞掉的快取)
+  var mjS = null, mjTry = 0;
+  function mjLoad() {
+    if (mjS) return;
+    var me = mjS = document.createElement("script"); me.id = "MathJax-script"; me.async = true; me.src = "mathjax-tex-svg.js" + (mjTry ? "?r=" + mjTry : "");
+    function bad() {
+      window.__mjErr = 1;
+      if (mjS === me) { mjS = null; mjTry++; if (me.parentNode) me.parentNode.removeChild(me); }
+      texFail();
+    }
+    me.addEventListener("error", bad);
+    // 弱網下載到一半斷掉:截斷的檔照樣 onload(語法錯誤、什麼都沒定義;同 ensureCourse 的檢查)。MathJax 跑完會把 window.MathJax 換成有 version 的物件
+    me.addEventListener("load", function () { if (!(window.MathJax && MathJax.version)) bad(); });
+    document.head.appendChild(me);
+  }
+  // 進一門還沒載的課:有公式的課先開始下載 MathJax,和課程檔同時抓(counts.math 是 0 的課不載;摘要還沒有這個欄位時當作有)
+  function mjPrefetch(c) { if (!mjReady() && !(c.counts && c.counts.math === 0)) mjLoad(); }
   function mjReady() { return !!(window.MathJax && MathJax.typesetPromise); }
   function whenMJ() {
     if (mjReady()) return Promise.resolve();
+    mjLoad();
     return new Promise(function (r) {
       var t = setInterval(function () { if (mjReady() || mjFail) { clearInterval(t); r(); } }, 100);
       setTimeout(function () { clearInterval(t); r(); }, 9000);   // 9 秒還沒到就先顯示原文(texFail),MathJax 晚到再補排(mjWatch)
     });
   }
-  // 暖機:首頁閒置時先排一個隱藏公式,把 MathJax 第一次啟動的成本(低階手機約 1 秒)移出點課程的那一刻
-  whenMJ().then(function () {
-    var go = function () {
-      if (!mjReady()) return;
-      var w = document.createElement("div");
-      w.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden";
-      w.textContent = "$\\frac{1}{2}\\omega_n^2\\zeta\\sigma\\lambda\\Omega\\sqrt{x}\\sum_{i=1}^{N} e^{-j\\theta}\\le\\Delta f$";
-      document.body.appendChild(w);
-      typeset(w).then(function () { w.remove(); });
-    };
-    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 800);
-  });
   function mcount(el) { return (el.textContent.match(/\$|\\\(|\\\[/g) || []).length; }
   function directText(el) { for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && /\S/.test(n.nodeValue)) return true; return false; }
   function mathUnits(el, out) {
@@ -140,7 +144,12 @@
   }
   function typeset(el) {
     if (!el) return Promise.resolve();
-    texPend(mathUnits(el, []));
+    var u0 = mathUnits(el, []);
+    if (!u0.length && !mjReady()) {   // 沒有公式:不下載 MathJax,只做表格 / 寬度提示
+      mjq = mjq.then(function () { if (el.isConnected) { mjNowrap(el); xsScan(el); mxOv(el); } });
+      return mjq;
+    }
+    texPend(u0);
     mjq = mjq.then(whenMJ).then(function () {
       if (!mjReady()) { texFail(); return; }
       if (!el.isConnected) return;
@@ -657,14 +666,16 @@
     // 這門課還只有摘要:先載 data/<課>.js(和 PI 資料庫),到了再畫;中途換頁就不畫舊的那頁
     var lm = location.hash.match(/^#\/c\/([^/]+)/), lc = lm && byId(decodeURIComponent(lm[1]));
     if (lc && lc._stub) {
-      var want = location.hash;
+      var want = location.hash, gen = ++loadGen;   // gen:重試(render 再跑一次)之後,舊那次的成功 / 失敗都不算
       setTitle([lc.title]);
+      mjPrefetch(lc);
       main.innerHTML = '<p class="boot" role="status">' + esc(lc.title) + "：課程資料下載中…</p>";
       highlight(); tutorIdle();   // 助教鈕不沿用上一頁;載完 render() → tutorSync() 再顯示
       // 連線卡住(onload/onerror 都不來)時 15 秒給重試;重試先丟掉卡住的那次,換網址 ?r=N 重抓
       slowArm(function () { return location.hash === want && lc._stub; }, function () { resetLoads(lc); render(); });
+      // 成功:不管是哪一次(重試後,被移除的舊 script 仍可能先 onload 把資料併進來),網址還是這頁就重畫;失敗才看是不是最新這次
       ensureCourse(lc).then(function () { if (location.hash === want) render(); }, function () {
-        if (location.hash === want) { slowClear(); uLoadFail(main, "課程資料沒有下載成功", render); }
+        if (gen === loadGen && lc._stub && location.hash === want) { slowClear(); uLoadFail(main, "課程資料沒有下載成功", render); }
       });
       return;
     }
@@ -708,7 +719,8 @@
       }).join("") + "</div>" +
       '<section class="xmap"><h2>跨課程關聯</h2>' + (D.crossMap || []).map(function (x) {
         return '<div class="xrow"><b>' + x.between.join(" ↔ ") + "</b><span>" + esc(x.why) + "</span></div>";
-      }).join("") + "</section>";
+      }).join("") + "</section>" +
+      '<p class="ulic">' + ULIC + "</p>";   // 首頁頁尾:授權與下架說明(第 1 包)
   }
 
   /* ---------- course ---------- */
@@ -833,6 +845,7 @@
         '<span class="step-toggle" aria-hidden="true">' + ico("chev-d") + "</span></div>" +
         '<div class="step-body collapsed" id="sb' + i + '"></div></div>';
     }).join("") + "</div>";
+    h += '<p class="ulic">' + ULIC + "</p>";   // 學習路徑頁尾:授權與下架說明(第 1 包)
     return h;
   }
   // 縮圖用 build 產生的小圖(urlSm,手機流量少很多),寫上寬高避免載入時版面跳動;點開燈箱仍用原圖 url
@@ -1708,19 +1721,21 @@
   }
   // 題目裡 (a)(b)…、(i)(ii)… 開頭的行各自成段(原本只是換行,手機上小題黏在一起)
   function uSubparts(q) { return String(q || "").replace(/\n(?=\((?:[a-h]|i{1,3}|iv|vi{0,3}|ix|x)\)\s?)/g, "\n\n"); }
-  var dataLoads = {}, dataTry = {};
+  var dataLoads = {}, dataTry = {}, loadGen = 0;
   // 網址:?v=版本;重試過就加 r=次數(弱網截斷的檔可能還在快取裡,換網址才會重新下載)
   function dataSrc(f) { var q = []; if (f.v) q.push("v=" + encodeURIComponent(f.v)); if (dataTry[f.file]) q.push("r=" + dataTry[f.file]); return f.file + (q.length ? "?" + q.join("&") : ""); }
   function loadData(f) {   // f = {file, v}:插 <script>,同一檔只下載一次;失敗可以重試
     if (!f || !f.file || !/^data\/[\w.-]+\.js$/.test(f.file)) return Promise.reject(new Error("bad file"));
     var src = dataSrc(f);
     if (dataLoads[src]) return dataLoads[src];
-    return (dataLoads[src] = new Promise(function (ok, bad) {
+    var me = dataLoads[src] = new Promise(function (ok, bad) {
       var s = document.createElement("script"); s.src = src; s.setAttribute("data-load", src);
       s.onload = function () { ok(); };
-      s.onerror = function () { dropData(f); bad(new Error(src)); };
+      // 只有快取裡還是自己這次才丟:重試後,卡住的舊請求晚到的 error 不能刪掉重試那次的 promise 和 <script>(巡檢 12-23 14:47)
+      s.onerror = function () { if (dataLoads[src] === me) dropData(f); bad(new Error(src)); };
       document.head.appendChild(s);
-    }));
+    });
+    return me;
   }
   // 載入不算數:清掉快取的 promise 和 <script>,下次重試換網址重新下載。
   // 弱網下載到一半斷掉時,截斷的檔照樣觸發 onload(只是語法錯誤、什麼都沒定義),所以 ensureCourse 也要呼叫
@@ -1766,7 +1781,8 @@
       if (!still() || main.querySelector(".boot-wait")) return;
       var d = document.createElement("div");
       d.className = "boot-wait"; d.setAttribute("role", "status");
-      d.innerHTML = "<h2>網路較慢，還在下載</h2><p>下載完成會自動顯示。等很久都沒出現，可以按重試重新下載。</p>" + '<p class="bf-acts"><button type="button">重試</button></p>';
+      d.innerHTML = "<h2>網路較慢，還在下載</h2><p>下載完成會自動顯示。等很久都沒出現，可以按重試重新下載" + (IS_LINE ? "，或改用手機瀏覽器開" : "") + "。</p>" +
+        '<p class="bf-acts"><button type="button">重試</button>' + (IS_LINE ? '<a href="' + attr(lineExtUrl()) + '">用瀏覽器開</a>' : "") + "</p>";   // LINE:openExternalBrowser=1(同 index.html 開機提示)
       d.querySelector("button").addEventListener("click", retry);
       main.appendChild(d);
     }, 15000);
@@ -1994,7 +2010,8 @@
       '<p class="unote" id="umuddy-st" aria-live="polite"></p></div>';
   }
   // 頁尾授權說明(規格 §11.4 的句子;後面一句是 MIT 翻譯的說明)
-  var ULIC = '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0' + EXT + "</a>授權只涵蓋『MIT 衍生』和『本站自編』兩類內容；STUST 講義、廠商技術文件、期刊論文的文字和圖片，著作權屬原作者、原公司、原出版社。MIT 內容的翻譯是本站自行翻譯，未經 MIT 審閱。";
+  var ULIC = '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0' + EXT + "</a>授權只涵蓋『MIT 衍生』和『本站自編』兩類內容；STUST 講義、廠商技術文件、期刊論文的文字和圖片，著作權屬原作者、原公司、原出版社。MIT 內容的翻譯是本站自行翻譯，未經 MIT 審閱。" +
+    '權利人如需移除內容，請到 <a href="https://github.com/friencdking0000/stust-learning/issues" target="_blank" rel="noopener">GitHub 開 Issue' + EXT + "</a>告知。";
   // 出處段「用在」顯示的名稱(不顯示 lec-2.1-a、reading[0] 這種 id):區塊用自己的小標題,沒有小標題就用前一個小標題加「（續）」;
   // 題目用「段名：題目標題」;閱讀用「閱讀：書名」。回 {id: html}
   function uLabels(u) {
@@ -2673,19 +2690,23 @@
     else if (decodeURIComponent(cur[1]) !== raw) history.replaceState(null, "", sh0);
     // 搜尋要全部課程的內文:第一次搜尋時把還沒載的課都載進來(第二輪改成另外產生的搜尋索引)
     if (D.courses.some(function (c) { return c._stub; })) {
+      var first = !searchWait || !allP;   // 剛開始等,或上一次已失敗(allP 清掉)後又打字:重新計時;連續打字時 allP 還在,不重設
       searchWait = true;
       main.innerHTML = '<p class="boot" role="status">搜尋資料下載中…<span class="boot-n"></span></p>';
       loadedN();
-      if (!slowT) slowArm(function () { return searchWait && /^#\/search\//.test(location.hash); }, function () {
-        D.courses.forEach(resetLoads); allP = null; doSearch();
+      // 剛進入「搜尋資料下載中」才計時(課程頁下載中的計時器不能佔著:先 slowClear 再設);連續打字不重新計時
+      if (first) slowArm(function () { return searchWait && /^#\/search\//.test(location.hash); }, function () {
+        D.courses.forEach(resetLoads); allP = null; searchWait = false; doSearch();   // 重試:重新計時 15 秒
       });
       if (!allP) { var myP = allP = ensureAll(loadedN).then(function () {
         if (allP === myP) allP = null;   // 重試過就有新的 allP,舊的這個別清掉它
         sidx = null;
         if (/^#\/search\//.test(location.hash)) { slowClear(); doSearch(); } else if (searchWait) render();
       }, function () {
-        if (allP === myP) allP = null;
-        if (/^#\/search\//.test(location.hash)) { slowClear(); uLoadFail(main, "搜尋資料沒有下載成功", doSearch); } else if (searchWait) render();
+        if (allP !== myP) return;   // 重試過:舊那次晚到的失敗不蓋掉新的結果
+        allP = null;
+        // 失敗後按重試:searchWait 先設回 false,重新進入等待,15 秒慢網提示重新計時
+        if (/^#\/search\//.test(location.hash)) { slowClear(); uLoadFail(main, "搜尋資料沒有下載成功", function () { searchWait = false; doSearch(); }); } else if (searchWait) render();
       }); }
       return;
     }

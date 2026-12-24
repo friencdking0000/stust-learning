@@ -1,0 +1,5 @@
+本站使用的第三方程式庫
+
+- MathJax(mathjax-tex-svg.js、lab 使用同一份):Apache License 2.0,https://www.mathjax.org/
+- marked(marked.min.js):MIT License,Copyright (c) 2011-2025 Christopher Jeffrey,https://github.com/markedjs/marked
+- three.js(embeds/crystal_app/three.min.js):MIT License,Copyright 2010-2021 Three.js Authors,https://threejs.org/
