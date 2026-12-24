@@ -5,7 +5,7 @@ Academic Ethics Seminar
 學術倫理概述（基本原則與道德）、不當研究行為類型（FFP）、論文寫作與引用規範、相關法規（著作權法、個資法、隱私權）。
 
 - 網站頁面：https://friencdking0000.github.io/stust-learning/#/c/SEMINAR_ETHICS
-- 資料產出：2026-12-24 22:36
+- 資料產出：2026-12-25 06:00
 - 公式索引：[formulas.md](formulas.md)
 - 參考文獻索引：[references.md](references.md)
 - 術語表：[glossary.md](glossary.md)
