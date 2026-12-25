@@ -176,15 +176,68 @@
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "#888"; }
 
-  // 數值作答:全形數字、全形小數點、各種減號都收;後面可以接單位;中間有其他數字(400/3)就不收
-  function parseNum(raw) {
-    var s = String(raw).replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
-      .replace(/[．｡]/g, ".").replace(/[－−–]/g, "-").replace(/＋/g, "+").replace(/[，,](?=\d{3}(?!\d))/g, "").replace(/\s+/g, "");
-    var m = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i.exec(s);
-    if (!m) return NaN;
-    var rest = s.slice(m[0].length);
-    if (/[\d,，]/.test(rest)) return NaN;
-    return parseFloat(m[0]);
+  // 數值作答(2026-12-25 VS-sims-02):全形字(數字、英文、符號、全形空白)、各種減號都收;正負號或小數點旁的空白不算。
+  // 千分位逗號只收標準寫法(1,200、12,345.6);「0,707」「954,93」分不出是小數點還是千分位,不收。
+  // 數字後面可以接單位,但要和題目的單位一樣(常見寫法也算:rad/sec、μm、m/s^2、度、公釐、分貝、轉/分鐘);中間還有數字(400/3)就不收。
+  function normAns(raw) {
+    return String(raw).replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/\u3000/g, " ").replace(/｡/g, ".").replace(/(\d)\s*。\s*(?=\d)/g, "$1.").replace(/[−–]/g, "-")   // 中文輸入法的「0。5」
+      .replace(/(\d)\s+(?=\d)/g, "$1").replace(/^\s*([-+])\s+(?=[\d.])/, "$1").replace(/(\d)\s*\.\s*(?=\d)/g, "$1.")
+      .replace(/^\s+|\s+$/g, "");
+  }
+  var UNIT_WORD = [[/公斤/g, "kg"], [/公尺/g, "m"], [/公釐|毫米/g, "mm"], [/微米/g, "um"], [/奈米/g, "nm"], [/牛頓/g, "n"], [/焦耳/g, "j"], [/分貝/g, "db"],
+    [/赫茲|赫/g, "hz"], [/毫秒/g, "ms"], [/秒鐘?$|seconds?$|secs?$/g, "s"], [/秒/g, "s"], [/周期|cycles?$/g, "週期"]];
+  var UNIT_ALIAS = { "度": "°", "deg": "°", "degree": "°", "degrees": "°", "º": "°", "x": "倍", "×": "倍", "percent": "%",
+    "r/min": "rpm", "rev/min": "rpm", "轉/分": "rpm", "轉/分鐘": "rpm", "轉每分": "rpm", "轉每分鐘": "rpm" };
+  function unitKey(u) {
+    var s = String(u).toLowerCase().replace(/\s+/g, "").replace(/[（(）)。，、；;：:！!？?]/g, "").replace(/\.+$/, "").replace(/／/g, "/")
+      .replace(/[μµ]/g, "u").replace(/²/g, "2").replace(/\^/g, "").replace(/％/g, "%");
+    UNIT_WORD.forEach(function (w) { s = s.replace(w[0], w[1]); });
+    s = UNIT_ALIAS[s] || s;
+    return s === "無因次" ? "" : s;
+  }
+  // 題目的單位是中文量詞(個、點、次、週期、倍)時,後面多寫名詞也算:「14 個參數」「5.5 個週期」
+  function sameUnit(k, want) {
+    if (k === want) return true;
+    if (want === "週期" && /^(?:次|圈)$/.test(k)) return true;          // 「振幾次」:振 5.5 次 = 5.5 個週期
+    if (!/^[\u4e00-\u9fff]+$/.test(want)) return false;
+    var r = want === "個" ? k : k.replace(/^個(?=.)/, "");
+    return r === want || (r.indexOf(want) === 0 && /^[\u4e00-\u9fff]+$/.test(r.slice(want.length)));
+  }
+  // 回傳 {v: 數值(看不懂是 NaN), comma: 逗號寫法分不清, unitBad: 有寫單位但和題目不同, u: 寫的單位}
+  function parseAns(raw, unit) {
+    var s = normAns(raw), m = /^[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?/i.exec(s);
+    if (!m) return { v: NaN };
+    var num = m[0], rest = s.slice(num.length).replace(/^\s+/, "");
+    if (num.indexOf(",") >= 0) {
+      if (!/^[-+]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(num)) return { v: NaN, comma: true };
+      num = num.replace(/,/g, "");
+    }
+    if (/[\d,]/.test(rest.replace(/([a-z])\^?[23](?!\d)/gi, "$1"))) return { v: NaN };   // m/s^2 的 2 是次方,不算
+    var r = { v: parseFloat(num), u: rest }, uk = unitKey(rest);
+    if (unit != null && uk && !sameUnit(uk, unitKey(unit))) r.unitBad = true;      // 只剩標點(「800。」)不算寫了單位
+    return r;
+  }
+  // 只要數值(不看單位):RPM 換算器、刀刃數這類輸入框用
+  function parseNum(raw) { var r = parseAns(raw); return r.comma ? NaN : r.v; }
+  // 判分:看不懂、逗號分不清、單位不對都算錯
+  function ansOk(raw, q) { var r = parseAns(raw, q.unit); return !r.comma && !r.unitBad && !isNaN(r.v) && within(r.v, q); }
+  function ansMsg(r, q) {
+    return r.comma ? "看不出逗號是小數點還是千分位：小數點請用「.」，千分位寫成 1,200 或不寫。"
+      : r.unitBad ? (unitKey(q.unit) ? "單位請用 " + q.unit + "（也可以只寫數字）。" : "這題沒有單位，只寫數字就好。") : "";
+  }
+  // 考試中:只提醒寫法(不透露對錯);空白不提醒
+  function inputMsg(raw, q) {
+    if (!String(raw == null ? "" : raw).trim()) return "";
+    var r = parseAns(raw, q.unit);
+    return ansMsg(r, q) || (isNaN(r.v) ? "看不出這是一個數字（像 400/3 請先算成小數）。" : "");
+  }
+  // 交卷後:寫法的問題造成判錯時,說是哪裡
+  function whyMsg(raw, q) {
+    if (!String(raw == null ? "" : raw).trim()) return "";
+    var r = parseAns(raw, q.unit);
+    return r.comma ? "逗號看不出是小數點還是千分位" : r.unitBad ? (unitKey(q.unit) ? "單位寫成 " + r.u + "，這題用 " + q.unit : "這題沒有單位，寫成了 " + r.u)
+      : isNaN(r.v) ? "看不出是一個數字" : "";
   }
   function within(v, q) { var t = q.tol || {}; return "abs" in t ? Math.abs(v - q.answer) <= t.abs : Math.abs(v - q.answer) <= (t.rel || 0.01) * Math.abs(q.answer); }
   function tolText(q) { var t = q.tol || {}; return "abs" in t ? "誤差 ±" + t.abs + " " + q.unit + " 內算對" : "誤差 " + (t.rel * 100).toFixed(t.rel < 0.01 ? 1 : 0) + "% 內算對"; }
@@ -219,10 +272,10 @@
     card.appendChild(body); card.appendChild(fb);
     var done = false;
 
-    function feedback(ok, givenText) {
+    function feedback(ok, givenText, why) {
       fb.className = "vl-fb " + (ok ? "ok" : "bad");
       var right = q.type === "mcq" ? q.options[q.a] : q.type === "tf" ? (q.a ? "對" : "錯") : fmt(q.answer) + " " + q.unit;
-      fb.innerHTML = '<b class="v">' + (ok ? "答對了" : (givenText == null ? "沒有作答" : "不對") + "。正解：" + esc(right)) + "</b>" + md(q.explain, true) +
+      fb.innerHTML = '<b class="v">' + (ok ? "答對了" : (givenText == null ? "沒有作答" : "不對") + (why ? "（" + esc(why) + "）" : "") + "。正解：" + esc(right)) + "</b>" + md(q.explain, true) +
         '<span class="vl-src">出處：知識庫「' + esc(q.src.note) + "」" + esc(q.src.ref) + "</span>";
       typeset(fb);
     }
@@ -239,13 +292,14 @@
     if (q.type === "num" || q.type === "sim") {
       var wrap = h("div", { class: "vl-num" }), inp = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "第 " + (i + 1) + " 題答案（" + q.unit + "）" });
       wrap.appendChild(inp); wrap.appendChild(h("span", { class: "unit" }, esc(q.unit)));
-      body.appendChild(wrap); body.appendChild(h("div", { class: "vl-hint" }, tolText(q) + "；後面可以加單位（" + q.unit + "）"));
+      body.appendChild(wrap); body.appendChild(h("div", { class: "vl-hint" }, tolText(q) + (unitKey(q.unit) ? "；後面可以加單位（" + q.unit + "），要和題目的單位一樣" : "；這題沒有單位，只寫數字")));
       if (mode === "practice") {
         var go = h("button", { type: "button", class: "vl-btn" }, "檢查");
         wrap.appendChild(go);
         var check = function () {
           if (done) return;
-          var v = parseNum(inp.value);
+          var r = parseAns(inp.value, q.unit), v = r.v, msg = ansMsg(r, q);
+          if (msg) { fb.className = "vl-fb err"; fb.textContent = msg; return; }        // 寫法的問題先講,不判分,改了再按
           if (isNaN(v)) { fb.className = "vl-fb err"; fb.textContent = "請輸入一個數字，例如 " + fmt(q.answer > 100 ? 800 : 0.5) + "。"; return; }
           var ok = within(v, q);
           inp.readOnly = true; go.disabled = true; inp.classList.add(ok ? "ok" : "bad");
@@ -254,13 +308,16 @@
         go.onclick = check;
         inp.addEventListener("keydown", function (e) { if (e.key === "Enter") check(); });
       } else if (mode === "exam") {
-        inp.addEventListener("input", function () { opts.sheet[q.id] = inp.value; opts.onChange(); });
+        // 考試不給對錯,只提醒寫法(交卷時這樣寫算錯);打字途中不跳提醒,離開輸入框(change)才提醒,改好了馬上收掉
+        var warn = function (msg) { fb.className = msg ? "vl-fb err" : "vl-fb"; fb.textContent = msg ? msg + "照這樣交卷會算錯。" : ""; };
+        inp.addEventListener("input", function () { opts.sheet[q.id] = inp.value; opts.onChange(); if (fb.textContent && !inputMsg(inp.value, q)) warn(""); });
+        inp.addEventListener("change", function () { warn(inputMsg(inp.value, q)); });
       } else {
         var g = opts.given;
         inp.value = g == null ? "" : g; inp.readOnly = true;
-        var okR = g != null && within(parseNum(g), q);
+        var okR = g != null && ansOk(g, q);
         inp.classList.add(okR ? "ok" : "bad");
-        feedback(okR, g);
+        feedback(okR, g, okR ? "" : whyMsg(g, q));
       }
       return card;
     }
@@ -665,10 +722,16 @@
     order.forEach(function (q, i) { box.appendChild(qCard(q, i, { mode: "exam", sheet: sheet, onChange: upd })); });
     upd();
     document.getElementById("vl-submit").onclick = function () {
-      var left = order.filter(function (q) { var v = sheet[q.id]; return v === undefined || v === ""; }).length;
-      if (left && !confirm("還有 " + left + " 題沒作答，確定交卷？")) return;
+      var left = order.filter(function (q) { var v = sheet[q.id]; return v === undefined || v === ""; }).length, fmtBad = [];
+      // 寫法有問題的(單位、逗號、不是數字)交卷前再提醒一次:直接按交卷時,離開輸入框的提醒來不及看
+      order.forEach(function (q, i) { var v = sheet[q.id]; if ((q.type === "num" || q.type === "sim") && v && inputMsg(v, q)) fmtBad.push(i + 1); });
+      var msg = (fmtBad.length ? "第 " + fmtBad.join("、") + " 題的寫法看不懂（單位、逗號或不是數字），照這樣交卷會算錯。" : "") + (left ? "還有 " + left + " 題沒作答。" : "");
+      if (msg) {
+        box.querySelectorAll(".vl-num input").forEach(function (x) { x.dispatchEvent(new Event("change")); });   // 卡片上也看得到是哪裡
+        if (!confirm(msg + "確定交卷？")) return;
+      }
       var res = order.map(function (q) {
-        var g = sheet[q.id], ok = g !== undefined && g !== "" && (q.type === "num" || q.type === "sim" ? within(parseNum(g), q) : g === q.a);
+        var g = sheet[q.id], ok = g !== undefined && g !== "" && (q.type === "num" || q.type === "sim" ? ansOk(g, q) : g === q.a);
         record(q, ok);
         return { q: q, g: g, ok: ok };
       });
@@ -750,5 +813,5 @@
 
   window.addEventListener("hashchange", route);
   route();
-  window.__lab = { parseNum: parseNum, within: within, md: md };   // 給測試用
+  window.__lab = { parseNum: parseNum, parseAns: parseAns, ansOk: ansOk, unitKey: unitKey, inputMsg: inputMsg, whyMsg: whyMsg, within: within, md: md };   // 給測試用
 })();
