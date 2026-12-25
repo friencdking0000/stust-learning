@@ -170,7 +170,7 @@
   - $i$：目標位置編號
 - **雙向定位精度（PI,1s）**：$A=\max[\bar x_{i\uparrow}+s_{i\uparrow};\bar x_{i\downarrow}+s_{i\downarrow}]-\min[\bar x_{i\uparrow}-s_{i\uparrow};\bar x_{i\downarrow}-s_{i\downarrow}]$
   - 說明：上包絡（x̄+s）最大減下包絡（x̄−s）最小，綜合系統與隨機誤差。
-  - $A$：雙向定位精度（nm）；不是面積；PI 版用 1s,ISO 230-2 用 2s
+  - $A$：雙向定位精度（nm）；不是面積；PI 版用 1s；ISO 230-2 是否用 2s 待查（標準要付費，尚未查到原文）
   - $\bar x_{i\uparrow}$：第 i 點前進方向平均（nm）
   - $\bar x_{i\downarrow}$：第 i 點後退方向平均（nm）
   - $s_{i\uparrow}$：第 i 點前進方向樣本標準差（nm）
