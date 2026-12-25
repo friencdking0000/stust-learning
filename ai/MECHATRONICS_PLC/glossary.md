@@ -3,7 +3,7 @@
 - **機電整合**（Mechatronics）：結合機構、電子、控制(資訊、馬達、控制器、電子電機)的整合技術,經訊號傳遞與回授控制形成自動控制系統。
 - **回授控制**（feedback control）：把量測到的輸出與目標比較後修正控制量的方式。
 - **運動控制卡**（motion control card）：裝在工業電腦上的多軸控制卡,可在任意時刻輸出位置/速度命令,用於數值控制。
-- **順序控制**（Process control）：依步驟與轉移條件逐步執行的控制方式,典型控制器為 PLC。
+- **順序控制**（Sequence control、Sequential control）：依步驟與轉移條件逐步執行的控制方式,典型控制器為 PLC。講義寫作 Process control;英文 process control 一般指連續製程控制(液位、溫度等回授迴路)。
 - **數值控制**（Servo control）：依需求在任意時刻精確控制位置、速度、扭矩的控制方式,典型控制器為運動控制卡。
 - **伺服馬達**（Servo motor）：搭配編碼器回授與驅動器的閉迴路馬達,高精度與重複性由控制器達成。
 - **感應馬達**（Induction motor）：結構簡單、便宜、低速高扭矩的交流馬達,但速度/扭矩難控制。
@@ -12,11 +12,11 @@
 - **PLC**（Programmable Logic Controller）：可程式邏輯控制器:以程式取代繼電器邏輯的工業控制器,依掃描週期執行階梯圖。
 - **繼電器邏輯**（relay logic）：以實體繼電器與配線組成控制邏輯的傳統控制盤,PLC 即為取代它而生。
 - **電磁閥**（Solenoid valve）：以電磁線圈驅動閥門開關的輸出元件,常用於控制氣壓缸。
-- **S/S**：FX 系列 PLC 輸入共用端;接 +24V 為 sourcing(配 NPN),接 0V 為 sinking(配 PNP)。
+- **S/S**：FX 系列 PLC 輸入共用端;接 +24V 為 sourcing(配 NPN),接 0V 為 sinking(配 PNP)。(這是依電流方向的通用叫法;三菱手冊依搭配的感測器命名,把 S/S 接 24V 稱為 sink input/漏型,接 0V 稱為 source input/源型,接線相同。)
 - **a 接點**（Normal Open）：常開接點:未動作時斷開,動作時閉合。
 - **b 接點**（Normal Close）：常閉接點:未動作時閉合,動作時斷開。
-- **NPN**（Switched Negative）：動作時把訊號線拉到 0V 的感測器輸出;PLC 設為 sourcing,S/S 接 +24V。
-- **PNP**（Switched Positive）：動作時輸出 +24V 的感測器;PLC 設為 sinking,S/S 接 0V。
+- **NPN**（Switched Negative）：動作時把訊號線拉到 0V 的感測器輸出;PLC 設為 sourcing,S/S 接 +24V。(這是依電流方向的通用叫法;三菱手冊依搭配的感測器命名,把 S/S 接 24V 稱為 sink input/漏型,接 0V 稱為 source input/源型,接線相同。)
+- **PNP**（Switched Positive）：動作時輸出 +24V 的感測器;PLC 設為 sinking,S/S 接 0V。(這是依電流方向的通用叫法;三菱手冊依搭配的感測器命名,把 S/S 接 24V 稱為 sink input/漏型,接 0V 稱為 source input/源型,接線相同。)
 - **近接感測器**（Proximity Switch）：不需接觸即可偵測物體的感測器。
 - **光電感測器**（Photo-electric Sensor）：以光束遮斷或反射偵測物體;分對照式、反射鏡式、擴散反射式。
 - **掃描週期**（scan cycle）：PLC 反覆執行的循環:輸入刷新 → 程式執行 → 輸出刷新。
@@ -33,7 +33,7 @@
 - **自保持**（Latching）：以輸出自身 a 接點並聯於啟動條件,使輸入消失後仍維持 ON。
 - **互鎖**（Interlock）：使兩個動作狀態互相依存、不能同時成立的電路。
 - **上升緣**（rising edge）：訊號由 OFF 變 ON 的瞬間;LDP、PLS、計數器以此觸發。
-- **時基**（time base）：計時器每計一格的時間;T0–T199 為 0.1 s、T200–T245 為 0.01 s。
+- **時基**（time base）：計時器每計一格的時間。FX3U 依編號:T0–T199 為 0.1 s、T200–T245 為 0.01 s;FX-5U 依指令:OUT 100 ms、OUTH 10 ms、OUTHS 1 ms。
 - **保持型**（retentive）：輸入中斷或斷電時保留現在值、需 RST 才歸零的計時器/計數器。
 - **工作比**（duty cycle）：一個週期中 ON 時間所占比例。
 - **順序功能圖**（Sequential Function Chart、SFC）：以步、轉移條件與動作描述順序控制的圖形語言。

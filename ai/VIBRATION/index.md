@@ -5,7 +5,7 @@ Modal Theory & Precision Machinery Vibration
 從單自由度到多自由度模態理論，串接 FRF、阻尼、頻率分析、振動量測、動平衡，到實務的精密機械振動診斷與改善。
 
 - 網站頁面：https://friencdking0000.github.io/stust-learning/#/c/VIBRATION
-- 資料產出：2026-12-25 06:00
+- 資料產出：2026-12-25 07:31
 - 公式索引：[formulas.md](formulas.md)
 - 參考文獻索引：[references.md](references.md)
 - 術語表：[glossary.md](glossary.md)

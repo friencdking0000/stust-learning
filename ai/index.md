@@ -1,6 +1,6 @@
 # 課程索引（AI 可讀版）
 
-資料產出：2026-12-25 06:00。各課的章節教材、公式與參考文獻都是靜態 Markdown，不需要執行 JavaScript。
+資料產出：2026-12-25 07:31。各課的章節教材、公式與參考文獻都是靜態 Markdown，不需要執行 JavaScript。
 
 - [模態理論 / 精密機械振動診斷（VIBRATION）](VIBRATION/index.md)：14 章
 - [奈米定位與量測技術（Nano-positioning）](Nano-positioning/index.md)：9 章

@@ -5,7 +5,7 @@ Nano-positioning & Measurement Technology (PI)
 以 PI（Physik Instrumente）技術文件為主軸，涵蓋感測、閉迴路控制、撓性/並聯導引機構、壓電致動器，以及定位精度、重複性、解析度/雜訊的量測方法與資料表判讀。
 
 - 網站頁面：https://friencdking0000.github.io/stust-learning/#/c/Nano-positioning
-- 資料產出：2026-12-25 06:00
+- 資料產出：2026-12-25 07:31
 - 公式索引：[formulas.md](formulas.md)
 - 參考文獻索引：[references.md](references.md)
 - 術語表：[glossary.md](glossary.md)

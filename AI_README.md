@@ -2,7 +2,7 @@
 
 這個網站（https://friencdking0000.github.io/stust-learning/）的畫面是 JavaScript 動態載入的；為了讓不能執行 JavaScript 的 AI 也能讀完整教材，同一份內容另外輸出成靜態 Markdown。
 
-- 資料產出時間：2026-12-25 06:00
+- 資料產出時間：2026-12-25 07:31
 - 全部課程索引：https://friencdking0000.github.io/stust-learning/ai/index.md
 - 每一課：https://friencdking0000.github.io/stust-learning/ai/<課程代號>/index.md（章節清單）、NN.md（各章教材全文）、formulas.md（公式索引）、references.md（參考文獻索引）、glossary.md（術語表）
 - 版本更新紀錄：https://friencdking0000.github.io/stust-learning/ai/CHANGELOG.md
