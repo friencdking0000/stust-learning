@@ -45,7 +45,7 @@ a.vl-week:hover{border-color:var(--accent)}
 .vl-week small{display:block;color:var(--muted);font-size:12px}
 
 /* 章節頁 */
-.vl-bar-prog{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin:6px 0}
+.vl-bar-prog{height:8px;border-radius:4px;background:var(--line-2);overflow:hidden;margin:6px 0}
 .vl-bar-prog i{display:block;height:100%;background:var(--ok)}
 .vl-lessons{list-style:none;padding:0;margin:0;counter-reset:l}
 .vl-lessons li a{display:flex;gap:12px;align-items:center;padding:12px;min-height:56px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}

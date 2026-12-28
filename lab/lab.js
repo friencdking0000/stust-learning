@@ -9,16 +9,75 @@
   window.LAB_CH = window.LAB_CH || {};
 
   // ---------- 紀錄 ----------
-  function blank() { return { v: 1, q: {}, wrong: {}, lessons: {}, exams: [], last: null }; }
-  function load() { try { var s = JSON.parse(localStorage.getItem(LS)); if (s && s.v === 1) return Object.assign(blank(), s); } catch (e) { /* 壞掉的紀錄當成沒有 */ } return blank(); }
-  var S = load();
-  function save() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { /* 無痕模式:只是不保存 */ } wrongBadge(); }
-  function record(q, ok) {
-    var r = S.q[q.id] || { n: 0 };
-    r.n++; r.ok = ok; r.at = Date.now(); S.q[q.id] = r;
-    if (ok) delete S.wrong[q.id]; else S.wrong[q.id] = 1;
-    save();
+  function blank() { return { v: 1, q: {}, wrong: {}, lessons: {}, exams: [], last: null, clr: 0 }; }
+  // 同時開好幾個分頁時,每個分頁記憶體裡的 S 會過時:改紀錄一律走 update(),先重讀 localStorage 再套這次的變更,不會蓋掉別的分頁剛存的。
+  // 寫入失敗過(無痕模式、空間滿)時記憶體裡有沒存到的作答(dirty):下次重讀後和讀到的合併,兩邊的都留著,不整份覆寫。
+  // clr 是按「清除紀錄」的時間:兩邊 clr 不同時取較新的那份,清除前的紀錄不會因為合併又跑回來。
+  var dirty = false;
+  function isObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
+  function readStore() {                     // 回傳最新的紀錄;讀不到(丟例外、不是 JSON、版本不對)回傳 null
+    try {
+      var raw = localStorage.getItem(LS);
+      if (raw == null) return blank();       // 還沒存過,或瀏覽資料被清掉
+      var s = JSON.parse(raw);
+      if (!isObj(s) || s.v !== 1) return null;
+      // 逐欄檢查型別:壞掉的那欄換成空的,其他欄照留(wrong:null 不能讓首頁空白)
+      var b = blank();
+      ["q", "wrong", "lessons"].forEach(function (k) {
+        if (!isObj(s[k])) return;
+        Object.keys(s[k]).forEach(function (id) { var v = s[k][id]; if (k !== "q" || isObj(v)) b[k][id] = v; });
+      });
+      if (Array.isArray(s.exams)) b.exams = s.exams.filter(function (e) { return isObj(e) && typeof e.ch === "number" && typeof e.score === "number" && typeof e.total === "number"; });
+      if (isObj(s.last) && typeof s.last.href === "string" && typeof s.last.title === "string") b.last = s.last;
+      if (typeof s.clr === "number") b.clr = s.clr;
+      return b;
+    } catch (e) { return null; }
   }
+  function merge(d, m) {                     // d:剛讀到的,m:記憶體裡(有沒存到的)
+    if ((d.clr || 0) !== (m.clr || 0)) return (d.clr || 0) > (m.clr || 0) ? d : m;
+    var o = blank(); o.clr = d.clr || 0;
+    Object.keys(d.lessons).concat(Object.keys(m.lessons)).forEach(function (k) { o.lessons[k] = 1; });
+    [d, m].forEach(function (s) { Object.keys(s.q).forEach(function (id) {
+      var r = s.q[id], cur = o.q[id];
+      if (!cur || (r.at || 0) > (cur.at || 0)) { o.q[id] = r; if (s.wrong[id]) o.wrong[id] = 1; else delete o.wrong[id]; }
+    }); });
+    [d, m].forEach(function (s) { Object.keys(s.wrong).forEach(function (id) { if (!o.q[id]) o.wrong[id] = 1; }); });
+    var seen = {};
+    o.exams = d.exams.concat(m.exams).filter(function (e) { var k = e.ch + "@" + e.at; if (seen[k]) return false; seen[k] = 1; return true; })
+      .sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+    o.last = m.last || d.last;
+    return o;
+  }
+  var S = readStore() || blank();
+  function fresh() { var d = readStore(); return d ? (dirty ? merge(d, S) : d) : S; }
+  function update(fn) {
+    S = fresh();
+    S = fn(S) || S;
+    try { localStorage.setItem(LS, JSON.stringify(S)); dirty = false; } catch (e) { dirty = true; }   // 無痕模式:只是不保存,下次再合併
+    wrongBadge();
+  }
+  function record(q, ok) {
+    update(function (s) {
+      var r = s.q[q.id] || { n: 0 };
+      r.n++; r.ok = ok; r.at = Date.now(); s.q[q.id] = r;
+      if (ok) delete s.wrong[q.id]; else s.wrong[q.id] = 1;
+    });
+  }
+  // 別的分頁存了紀錄:更新 S 和頂列錯題數。只打開一課(只改 last)不算:錯題號沒變就不碰錯題本,首頁數字沒變就不重畫
+  function wrongIds() { return Object.keys(S.wrong).sort().join(","); }
+  function homeKey() { return [wrongIds(), Object.keys(S.q).length, Object.keys(S.lessons).sort().join(","), S.last ? S.last.href : ""].join("|"); }
+  window.addEventListener("storage", function (e) {
+    if (e.key !== LS && e.key !== null) return;
+    var w0 = wrongIds(), h0 = homeKey();
+    S = fresh(); wrongBadge();
+    var hs = location.hash;
+    if (hs === "#/wrong" && wrongIds() !== w0) wrongChanged();
+    else if ((hs === "" || hs === "#/") && homeKey() !== h0 && document.getElementById("vl-reset")) {
+      var inMain = main.contains(document.activeElement);
+      pageHome();
+      if (inMain) main.focus({ preventScroll: true });
+    }
+  });
   function wrongBadge() { var n = Object.keys(S.wrong).length, el = document.getElementById("vl-wrong-n"); if (el) el.textContent = n ? String(n) : ""; }
 
   // ---------- 工具 ----------
@@ -183,8 +242,13 @@
     return String(raw).replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
       .replace(/\u3000/g, " ").replace(/｡/g, ".").replace(/(\d)\s*。\s*(?=\d)/g, "$1.").replace(/[−–]/g, "-")   // 中文輸入法的「0。5」
       .replace(/(\d)\s+(?=\d)/g, "$1").replace(/^\s*([-+])\s+(?=[\d.])/, "$1").replace(/(\d)\s*\.\s*(?=\d)/g, "$1.")
+      .replace(/(\d)\s*[×xX*·]\s*10\s*\^\s*\(?\s*([-+]?\d+)\s*\)?/g, "$1e$2")              // 1.2×10^3、1.2*10^3、1.2x10^(-3)
+      .replace(/(\d)\s*[×xX*·]\s*10([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, function (_, d, e) {               // 1.2×10³、1.2×10⁻³
+        return d + "e" + e.replace(/[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]/g, function (c) { return "-+0123456789".charAt("⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)); });
+      })
       .replace(/^\s+|\s+$/g, "");
   }
+  function answered(v) { return v !== undefined && v !== null && String(v).trim() !== ""; }   // 只打空白不算已作答
   var UNIT_WORD = [[/公斤/g, "kg"], [/公尺/g, "m"], [/公釐|毫米/g, "mm"], [/微米/g, "um"], [/奈米/g, "nm"], [/牛頓/g, "n"], [/焦耳/g, "j"], [/分貝/g, "db"],
     [/赫茲|赫/g, "hz"], [/毫秒/g, "ms"], [/秒鐘?$|seconds?$|secs?$/g, "s"], [/秒/g, "s"], [/周期|cycles?$/g, "週期"]];
   var UNIT_ALIAS = { "度": "°", "deg": "°", "degree": "°", "degrees": "°", "º": "°", "x": "倍", "×": "倍", "percent": "%",
@@ -248,8 +312,9 @@
     return new Promise(function (ok, bad) {
       var s = document.createElement("script");
       s.src = "data/ch" + (n < 10 ? "0" : "") + n + ".js";
-      s.onload = function () { window.LAB_CH[n] ? ok(window.LAB_CH[n]) : bad(); };
-      s.onerror = bad;
+      var fail = function () { s.remove(); bad(); };               // 拿掉失敗的 script,按「重試」才會重新下載
+      s.onload = function () { window.LAB_CH[n] ? ok(window.LAB_CH[n]) : fail(); };
+      s.onerror = fail;
       document.head.appendChild(s);
     });
   }
@@ -290,7 +355,7 @@
     }
 
     if (q.type === "num" || q.type === "sim") {
-      var wrap = h("div", { class: "vl-num" }), inp = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "第 " + (i + 1) + " 題答案（" + q.unit + "）" });
+      var wrap = h("div", { class: "vl-num" }), inp = h("input", { type: "text", inputmode: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", "aria-label": "第 " + (i + 1) + " 題答案（" + q.unit + "）" });
       wrap.appendChild(inp); wrap.appendChild(h("span", { class: "unit" }, esc(q.unit)));
       body.appendChild(wrap); body.appendChild(h("div", { class: "vl-hint" }, tolText(q) + (unitKey(q.unit) ? "；後面可以加單位（" + q.unit + "），要和題目的單位一樣" : "；這題沒有單位，只寫數字")));
       if (mode === "practice") {
@@ -310,6 +375,7 @@
       } else if (mode === "exam") {
         // 考試不給對錯,只提醒寫法(交卷時這樣寫算錯);打字途中不跳提醒,離開輸入框(change)才提醒,改好了馬上收掉
         var warn = function (msg) { fb.className = msg ? "vl-fb err" : "vl-fb"; fb.textContent = msg ? msg + "照這樣交卷會算錯。" : ""; };
+        if (answered(opts.sheet[q.id])) inp.value = opts.sheet[q.id];          // 暫存的答案填回來(離開又回到考試頁)
         inp.addEventListener("input", function () { opts.sheet[q.id] = inp.value; opts.onChange(); if (fb.textContent && !inputMsg(inp.value, q)) warn(""); });
         inp.addEventListener("change", function () { warn(inputMsg(inp.value, q)); });
       } else {
@@ -339,6 +405,7 @@
       });
     }
     if (mode === "review") { var gv = opts.given; paint(gv); feedback(gv === q.a, gv == null ? null : ""); return card; }
+    if (mode === "exam" && opts.sheet[q.id] !== undefined) btns.forEach(function (b, j) { if (keys[j] === opts.sheet[q.id]) { b.classList.add("sel"); b.setAttribute("aria-pressed", "true"); } });
     btns.forEach(function (b, j) {
       b.onclick = function () {
         var k = keys[j];
@@ -418,7 +485,7 @@
       var dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 220;
       cv.width = W * dpr; cv.height = H * dpr;
       var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-      var L = 42, R = 10, Tp = 12, B = 26, pw = W - L - R, ph = H - Tp - B, X = function (t) { return L + t / t1 * pw; }, Y = function (y) { return Tp + ph / 2 - y / 1.15 * ph / 2; };
+      var L = 42, R = 10, Tp = 12, B = 34, pw = W - L - R, ph = H - Tp - B, X = function (t) { return L + t / t1 * pw; }, Y = function (y) { return Tp + ph / 2 - y / 1.15 * ph / 2; };
       g.strokeStyle = css("--line-2"); g.fillStyle = css("--muted"); g.font = "11px system-ui,sans-serif"; g.lineWidth = 1;
       g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.moveTo(L, Tp); g.lineTo(L, Tp + ph); g.stroke();
       g.textAlign = "right"; g.textBaseline = "middle"; [1, 0, -1].forEach(function (v) { g.fillText(String(v), L - 5, Y(v)); }); g.textBaseline = "alphabetic";
@@ -441,13 +508,20 @@
     return box;
   }
 
+  // 螢幕閱讀器唸不出來或唸錯的數學符號 → 文字(希臘字母用英文讀法,上下標變成普通數字)
+  var SPEAK = { "ζ": " zeta ", "φ": " phi ", "Δ": " delta ", "δ": " delta ", "ω": " omega ", "Ω": " Omega ", "σ": " sigma ", "α": " alpha ", "β": " beta ",
+    "π": " pi ", "√": " 根號 ", "×": " 乘 ", "·": " 乘 ", "−": " 減 ", "±": " 正負 ", "≈": " 約等於 ", "²": " 平方", "³": " 立方", "⁴": " 四次方",
+    "₀": "0", "₁": " 1", "₂": " 2", "₃": " 3", "ₙ": " n", "ẋ": " x dot ", "ẍ": " x double dot ", "°": " 度" };
+  function speak(t) { return String(t).replace(/[ζφΔδωΩσαβπ√×·−±≈²³⁴₀₁₂₃ₙẋẍ°]/g, function (c) { return SPEAK[c]; }).replace(/_/g, " ").replace(/\s+/g, " ").trim(); }
   function slider(label, id, min, max, step, val, show) {
     var w = h("label", { class: "vl-ctrl" });
     w.innerHTML = "<span>" + label + "</span><output></output>";
-    var r = h("input", { type: "range", min: min, max: max, step: step, value: val, "data-k": id });
+    // <output> 排在 input 前面,<label> 算出來的名稱會是 output 的值(Firefox 讀到空的):直接給 aria-label,數學符號改成唸得出來的字
+    var r = h("input", { type: "range", min: min, max: max, step: step, value: val, "data-k": id, "aria-label": speak(label) });
     w.appendChild(r);
     var o = w.querySelector("output");
-    function upd() { o.textContent = show(+r.value); r.style.setProperty("--p", ((r.value - min) / (max - min) * 100) + "%"); }
+    o.setAttribute("aria-hidden", "true");          // 值由 aria-valuetext 唸,不重複
+    function upd() { var t = show(+r.value); o.textContent = t; r.setAttribute("aria-valuetext", speak(t)); r.style.setProperty("--p", ((r.value - min) / (max - min) * 100) + "%"); }
     r.addEventListener("input", upd); upd();
     return { el: w, input: r, get: function () { return +r.value; } };
   }
@@ -525,7 +599,7 @@
         if (!(cfg.hide || (inQuestion ? ["dphi"] : [])).includes("dphi")) reads.push(["相位差 360·f·Δt", dphi.toFixed(1) + "°" + (dphi >= 360 ? "（等同 " + (dphi % 360).toFixed(1) + "°）" : "")]);
       }
       // 座標
-      var L = 42, R = 10, Tp = 12, B = 26, pw = W - L - R, ph2 = H - Tp - B;
+      var L = 42, R = 10, Tp = 12, B = 34, pw = W - L - R, ph2 = H - Tp - B;
       var X = function (t) { return L + t / t1 * pw; }, Y = function (y) { return Tp + ph2 / 2 - y / ymax * ph2 / 2; };
       g.font = "11px system-ui,sans-serif"; g.fillStyle = cT; g.strokeStyle = cG; g.lineWidth = 1;
       g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.moveTo(L, Tp); g.lineTo(L, Tp + ph2); g.stroke();
@@ -647,7 +721,8 @@
       '<div class="vl-card vl-muted"><b style="color:var(--text)">作答紀錄存在哪裡？</b><br>只存在這台裝置的瀏覽器（localStorage），不會上傳，也沒有帳號。換手機或清除瀏覽資料後會重新開始。' +
       '<div style="margin-top:8px"><button type="button" class="vl-btn ghost" id="vl-reset">清除我的作答紀錄</button></div></div>';
     main.innerHTML = html;
-    document.getElementById("vl-reset").onclick = function () { if (confirm("確定清除這台裝置上的所有作答紀錄？")) { S = blank(); save(); pageHome(); } };
+    // 清除時間:時鐘往回調也比上次大,清掉的不會因合併跑回來
+    document.getElementById("vl-reset").onclick = function () { if (confirm("確定清除這台裝置上的所有作答紀錄？")) { update(function (s) { var b = blank(); b.clr = Math.max(Date.now(), (s.clr || 0) + 1); return b; }); pageHome(); } };
   }
 
   function pageChapter(c) {
@@ -673,7 +748,7 @@
     var l = c.lessons.filter(function (x) { return x.n === n; })[0];
     if (!l) return pageChapter(c);
     document.title = l.title + " · 第 " + c.ch + " 週 · 振動互動學習站";
-    S.last = { href: "#/ch/" + c.ch + "/l/" + n, title: "第 " + c.ch + " 週第 " + n + " 課 " + l.title }; save();
+    update(function (s) { s.last = { href: "#/ch/" + c.ch + "/l/" + n, title: "第 " + c.ch + " 週第 " + n + " 課 " + l.title }; });
     var qs = c.questions.filter(function (q) { return q.lesson === n; });
     var more = function (k, title) { return l.sec[k] ? '<details class="vl-more"><summary>' + title + '</summary><div class="vl-md">' + md(l.sec[k]) + "</div></details>" : ""; };
     var html = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["第 " + n + " 課"]]) + '<h1 class="vl-h1">' + n + ". " + esc(l.title) + "</h1>" +
@@ -697,7 +772,7 @@
     var qbox = main.querySelector("#qs .vl-md");
     if (qbox) qs.forEach(function (q, k) { qbox.appendChild(qCard(q, k, { mode: "practice" })); });
     main.querySelectorAll("[data-jump]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); var t = document.getElementById(a.dataset.jump); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
-    document.getElementById("vl-finish").onclick = function () { S.lessons[c.ch + "-" + n] = 1; save(); location.hash = next ? "#/ch/" + c.ch + "/l/" + (n + 1) : "#/ch/" + c.ch + "/quiz"; };
+    document.getElementById("vl-finish").onclick = function () { update(function (s) { s.lessons[c.ch + "-" + n] = 1; }); location.hash = next ? "#/ch/" + c.ch + "/l/" + (n + 1) : "#/ch/" + c.ch + "/quiz"; };
     typeset(main);
   }
 
@@ -711,18 +786,46 @@
     typeset(main);
   }
 
+  // 章末測驗的題序和答案暫存在 sessionStorage(同一個分頁有效):點麵包屑離開再按上一頁,作答還在;交卷後清掉
+  function examKey(c) { return "stust_lab_exam_ch" + c.ch; }
+  // 題目內容指紋:題庫改版(題號不變、選項順序或正解改了)時暫存的答案不能沿用
+  function examFp(c) {
+    var s = JSON.stringify(c.questions.map(function (q) { return [q.id, q.type, q.q, q.options || null, q.a === undefined ? null : q.a, q.answer === undefined ? null : q.answer, q.unit || ""]; })), h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(36) + "." + s.length;
+  }
+  function examLoad(c) {
+    try {
+      var o = JSON.parse(sessionStorage.getItem(examKey(c)) || "null"), byId = {};
+      if (!o || !o.ids || o.ids.length !== c.questions.length || o.fp !== examFp(c)) return null;   // 題庫改過了:重新開始
+      c.questions.forEach(function (q) { byId[q.id] = q; });
+      var order = o.ids.map(function (id) { return byId[id]; });
+      if (order.some(function (q) { return !q; })) return null;             // 題目改過了:重新開始
+      return { order: order, sheet: o.sheet || {} };
+    } catch (e) { return null; }
+  }
+  function examSave(c, order, sheet) {
+    try { sessionStorage.setItem(examKey(c), JSON.stringify({ ids: order.map(function (q) { return q.id; }), fp: examFp(c), sheet: sheet })); } catch (e) { /* 無痕模式:只是不暫存 */ }
+  }
+  function examClear(c) { try { sessionStorage.removeItem(examKey(c)); } catch (e) { /* 同上 */ } }
+
   function pageExam(c) {
     document.title = "章末測驗 · 第 " + c.ch + " 週 · 振動互動學習站";
-    var order = shuffle(c.questions), sheet = {};
+    var kept = examLoad(c);
+    if (kept && !kept.order.some(function (q) { return answered(kept.sheet[q.id]); })) kept = null;   // 一題都沒答:當成新的一次(不說「已恢復」)
+    var resumed = !!kept, order = kept ? kept.order : shuffle(c.questions), sheet = kept ? kept.sheet : {};
     main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["章末測驗"]]) + '<h1 class="vl-h1">章末測驗：' + esc(c.title) + "</h1>" +
-      '<p class="vl-sub">題目順序每次重排。全部做完按「交卷」才會看到分數和解析，中途不提示對錯。</p>' +
+      (resumed ? '<div class="vl-resumed" style="margin:0 0 14px"><p class="vl-sub" role="status" style="margin:0 0 8px">已恢復上次還沒交卷的作答（題目順序和答案都照上次）。</p>' +
+        '<button type="button" class="vl-btn ghost" id="vl-restart">重新開始</button></div>'
+        : '<p class="vl-sub">題目順序每次重排。全部做完按「交卷」才會看到分數和解析，中途不提示對錯。</p>') +
       '<div class="vl-examhead"><span id="vl-prog" aria-live="polite"></span><button type="button" class="vl-btn" id="vl-submit">交卷</button></div><div id="vl-qs"></div>';
-    var box = document.getElementById("vl-qs"), prog = document.getElementById("vl-prog");
-    function upd() { var n = order.filter(function (q) { var v = sheet[q.id]; return v !== undefined && v !== ""; }).length; prog.textContent = "已作答 " + n + " / " + order.length; }
+    var box = document.getElementById("vl-qs"), prog = document.getElementById("vl-prog"), rs = document.getElementById("vl-restart");
+    if (rs) rs.onclick = function () { if (confirm("清掉這次還沒交卷的作答，重新開始？")) { examClear(c); pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true }); } };   // 原來的按鈕已經不在,焦點別掉到 body
+    function upd() { var n = order.filter(function (q) { return answered(sheet[q.id]); }).length; prog.textContent = "已作答 " + n + " / " + order.length; examSave(c, order, sheet); }
     order.forEach(function (q, i) { box.appendChild(qCard(q, i, { mode: "exam", sheet: sheet, onChange: upd })); });
     upd();
     document.getElementById("vl-submit").onclick = function () {
-      var left = order.filter(function (q) { var v = sheet[q.id]; return v === undefined || v === ""; }).length, fmtBad = [];
+      var left = order.filter(function (q) { return !answered(sheet[q.id]); }).length, fmtBad = [];
       // 寫法有問題的(單位、逗號、不是數字)交卷前再提醒一次:直接按交卷時,離開輸入框的提醒來不及看
       order.forEach(function (q, i) { var v = sheet[q.id]; if ((q.type === "num" || q.type === "sim") && v && inputMsg(v, q)) fmtBad.push(i + 1); });
       var msg = (fmtBad.length ? "第 " + fmtBad.join("、") + " 題的寫法看不懂（單位、逗號或不是數字），照這樣交卷會算錯。" : "") + (left ? "還有 " + left + " 題沒作答。" : "");
@@ -731,12 +834,13 @@
         if (!confirm(msg + "確定交卷？")) return;
       }
       var res = order.map(function (q) {
-        var g = sheet[q.id], ok = g !== undefined && g !== "" && (q.type === "num" || q.type === "sim" ? ansOk(g, q) : g === q.a);
+        var g = answered(sheet[q.id]) ? sheet[q.id] : undefined, ok = g !== undefined && (q.type === "num" || q.type === "sim" ? ansOk(g, q) : g === q.a);
         record(q, ok);
         return { q: q, g: g, ok: ok };
       });
       var score = res.filter(function (r) { return r.ok; }).length;
-      S.exams.push({ ch: c.ch, score: score, total: order.length, at: Date.now() }); save();
+      examClear(c);
+      update(function (s) { s.exams.push({ ch: c.ch, score: score, total: order.length, at: Date.now() }); });
       main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["章末測驗結果"]]) + '<h1 class="vl-h1">章末測驗結果</h1>' +
         '<div class="vl-card"><div class="vl-score">' + score + " / " + order.length + "</div>" +
         '<p class="vl-sub" style="margin:6px 0 0">' + (score === order.length ? "全對。" : "答錯的 " + (order.length - score) + " 題已放進錯題本。") + "點題號跳到該題的解析。</p>" +
@@ -745,46 +849,96 @@
       var b2 = document.getElementById("vl-qs");
       res.forEach(function (r, i) { b2.appendChild(qCard(r.q, i, { mode: "review", given: r.g === "" ? undefined : r.g })); });
       main.querySelectorAll("[data-jump]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); document.getElementById(a.dataset.jump).scrollIntoView({ behavior: "smooth", block: "start" }); }; });
-      document.getElementById("vl-again").onclick = function () { pageExam(c); window.scrollTo(0, 0); };
+      document.getElementById("vl-again").onclick = function () { examClear(c); pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true }); };
       window.scrollTo(0, 0);
       typeset(main);
     };
     typeset(main);
   }
 
-  function pageWrong() {
+  // 錯題本開著時別的分頁改了紀錄(清除、答對移出):沒有作答到一半就重畫;有(輸入框打了字還沒檢查、剛答完正在看解析)就只提示
+  var wrongMissing = [];
+  function wrongChanged() {
+    var qs = document.getElementById("vl-qs");
+    if (!qs) return;
+    var busy = [].some.call(qs.querySelectorAll("input"), function (i) { return !i.readOnly && i.value.trim(); }) || !!qs.querySelector(".vl-fb.ok, .vl-fb.bad");
+    if (!busy) {                               // 重畫:焦點放回同一題(還在的話),不然放 main,不掉到 body
+      var a = document.activeElement, card = a && a.closest ? a.closest(".vl-q") : null, qid = card && card.dataset.qid;
+      var had = main.contains(a);
+      pageWrong(wrongMissing);
+      var again = qid && document.querySelector('#vl-qs .vl-q[data-qid="' + qid + '"]');
+      var tgt = again && again.querySelector("input, button");
+      if (tgt) tgt.focus({ preventScroll: true }); else if (had || a === document.body) main.focus({ preventScroll: true });
+      return;
+    }
+    if (main.querySelector(".vl-changed")) return;
+    var n = h("div", { class: "vl-changed", role: "status", style: "margin:0 0 14px" },
+      '<p class="vl-sub" style="margin:0 0 8px">紀錄已更新（另一個分頁改了作答紀錄），這一頁的題目可能不是最新的。</p><button type="button" class="vl-btn ghost">重新整理錯題本</button>');
+    n.querySelector("button").onclick = function () { pageWrong(wrongMissing); main.focus({ preventScroll: true }); };
+    qs.parentNode.insertBefore(n, qs.previousSibling);
+  }
+  function pageWrong(missing) {
     document.title = "錯題本 · 振動互動學習站";
-    var list = allQuestions().filter(function (x) { return S.wrong[x.q.id]; });
+    missing = wrongMissing = missing || [];
+    var list = allQuestions().filter(function (x) { return S.wrong[x.q.id]; }), hidden = Object.keys(S.wrong).length - list.length;
     main.innerHTML = crumb([["首頁", "#/"], ["錯題本"]]) + '<h1 class="vl-h1">錯題本</h1>' +
-      '<p class="vl-sub">' + (list.length ? "共 " + list.length + " 題。再做一次，答對就移出錯題本。" : "目前沒有錯題。小測驗或章末測驗答錯的題會出現在這裡。") + '</p><div id="vl-qs"></div>';
+      (missing.length ? '<div class="vl-fb err vl-loadfail" role="alert">第 ' + missing.join("、") + " 週的題目沒有載到（可能是網路不穩）" +
+        (hidden > 0 ? "，這幾週的 " + hidden + " 題錯題沒有列出來" : "") + '。<button type="button" class="vl-btn ghost vl-retry-load">重試</button></div>' : "") +
+      '<p class="vl-sub">' + (list.length ? "共 " + list.length + " 題。再做一次，答對就移出錯題本。" : hidden > 0 ? "已載到的週裡沒有錯題。" : "目前沒有錯題。小測驗或章末測驗答錯的題會出現在這裡。") + '</p><div id="vl-qs"></div>';
+    var rb = main.querySelector(".vl-retry-load"); if (rb) rb.onclick = route;
     var box = document.getElementById("vl-qs");
     list.forEach(function (x, i) { box.appendChild(qCard(x.q, i, { mode: "practice", chTitle: x.ch.week + " " + x.ch.title })); });
     typeset(main);
   }
 
   // ---------- 路由 ----------
+  // 載章檔期間使用者可能已經換頁:每次 route 編號,載完時編號不同就不畫(不然網址是第 1 週、畫面卻變第 3 週)
+  var routeSeq = 0;
+  function showLoading(what) {
+    main.innerHTML = '<p class="vl-sub vl-loading" role="status" aria-live="polite">' + esc(what) + "載入中…</p>";
+  }
+  function pageLoadFail(n) {
+    document.title = "載入失敗 · 振動互動學習站";
+    main.innerHTML = crumb([["首頁", "#/"], ["第 " + n + " 週"]]) + '<h1 class="vl-h1">第 ' + n + " 週的資料沒有載到</h1>" +
+      '<div class="vl-fb err vl-loadfail" role="alert">可能是網路不穩或暫時連不上。請按「重試」；還是不行就回首頁，稍後再來。</div>' +
+      '<div class="vl-row" style="margin-top:12px"><button type="button" class="vl-btn vl-retry-load">重試</button><a class="vl-btn ghost" href="#/">回首頁</a></div>';
+    main.querySelector(".vl-retry-load").onclick = route;
+  }
   function route() {
     var hs = location.hash;
-    if (hs && hs.indexOf("#/") !== 0) return;          // 頁內錨點(#q-…、#s1)不換頁
+    if (hs && hs.indexOf("#/") !== 0) {               // 頁內錨點(#q-…、#s1)不換頁
+      if (main.children.length) return;
+      hs = "";                                         // 但畫面還是空的(例:帶著 #vl-main 重新整理)→ 照樣畫首頁
+    }
+    var seq = ++routeSeq, cur = function () { return seq === routeSeq; };
     var p = hs.slice(2).split("/").filter(Boolean);
     window.scrollTo(0, 0);
     if (!p.length) { pageHome(); return done(); }
     if (p[0] === "wrong") {
-      Promise.all(readyWeeks().map(function (w) { return ensureCh(w.ch).catch(function () {}); })).then(function () { pageWrong(); done(); });
+      var ws = readyWeeks(), missing = [];
+      if (ws.some(function (w) { return !window.LAB_CH[w.ch]; })) showLoading("錯題本");
+      Promise.all(ws.map(function (w) { return ensureCh(w.ch).catch(function () { missing.push(w.ch); }); })).then(function () {
+        if (!cur()) return;
+        pageWrong(missing.sort(function (a, b) { return a - b; })); done();
+      });
       return;
     }
     if (p[0] === "ch" && p[1]) {
       var n = +p[1];
+      // #/ch/99、#/ch/abc:沒有這週,重試也沒用 → 回首頁。用 replace 換掉這筆紀錄,不然按返回會一直被彈回首頁(LINE 裡退不出去)
+      if (!readyWeeks().some(function (w) { return w.ch === n; })) { location.replace("#/"); return; }
+      if (!window.LAB_CH[n]) showLoading("第 " + n + " 週");
       ensureCh(n).then(function (c) {
+        if (!cur()) return;
         if (p[2] === "l") pageLesson(c, +p[3]);
         else if (p[2] === "quiz") pageQuiz(c);
         else if (p[2] === "exam") pageExam(c);
         else pageChapter(c);
         done();
-      }, function () { location.hash = "#/"; });
+      }, function () { if (cur()) { pageLoadFail(n); done(); } });
       return;
     }
-    location.hash = "#/";
+    location.replace("#/");                            // 不認得的網址:同上,不留在上一頁紀錄裡
   }
   function done() { main.focus({ preventScroll: true }); wrongBadge(); }
 
@@ -811,7 +965,10 @@
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawSims);
   paintTheme();
 
+  // 「跳到主要內容」只移焦點、不改網址(改成 #vl-main 後重新整理會整頁空白;巡檢 12-27 14:47)
+  var skip = document.querySelector(".vl-skip");
+  if (skip) skip.addEventListener("click", function (e) { e.preventDefault(); main.focus(); });
   window.addEventListener("hashchange", route);
   route();
-  window.__lab = { parseNum: parseNum, parseAns: parseAns, ansOk: ansOk, unitKey: unitKey, inputMsg: inputMsg, whyMsg: whyMsg, within: within, md: md };   // 給測試用
+  window.__lab = { parseNum: parseNum, parseAns: parseAns, ansOk: ansOk, unitKey: unitKey, inputMsg: inputMsg, whyMsg: whyMsg, within: within, md: md, answered: answered };   // 給測試用
 })();
