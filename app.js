@@ -694,7 +694,7 @@
     var sm = location.hash.match(/^#\/search\/(.*)$/);   // 搜尋結果頁:上一頁回來時把字填回搜尋框再搜一次
     if (sm) {
       var sq = decodeURIComponent(sm[1]).trim();
-      if (skey(sq).length >= 2) { tutorSync(); search.value = sq; doSearch(); return; }
+      if (canSearch(searchQuery(trimPunct(sq)))) { tutorSync(); search.value = sq; doSearch(); return; }
       history.replaceState(null, "", "#/");
     }
     // 這門課還只有摘要:先載 data/<課>.js(和 PI 資料庫),到了再畫;中途換頁就不畫舊的那頁
@@ -2673,10 +2673,14 @@
   // 比對用的字串:轉小寫、去掉 _ 與 _( ) 的括號、下標字換回原字、∗ → *(打 σy 找得到 σ_y,ωn 找得到 ωₙ,Hpq 找得到 H_(pq),A1* 找得到 A1∗)
   // 附加符號不算:ẍ、ẋ 比對時當 x(搜 x 照樣找得到),單獨的組合符號不進 key
   function keyCh(ch) {
+    if (KEY_EQ[ch]) ch = KEY_EQ[ch];
+    else if (/[０-９Ａ-Ｚａ-ｚ]/.test(ch)) ch = String.fromCharCode(ch.charCodeAt(0) - 0xfee0);   // 全形英數 → 半形(全形標點不動:中文逗號、括號另有規則)
     if (ch === "_" || ch === "\u2060") return ""; if (ch === "∗") return "*"; if (ch === "\u2009") return " "; if (SUBK[ch]) return SUBK[ch];
     if (ch > "\u02ff" && ch.normalize && !/[\uE000-\uF8FF]/.test(ch)) ch = ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     return ch.toLowerCase().replace(/ς/g, "σ");
   }
+  // 同一個符號的不同字碼先統一(keyCh 用;放在 keyCh 後面,snip_test 從 keyCh 起截取也拿得到。巡檢 12-30 22:47:µm 和 μm、∑ 和 Σ、全形 ＦＲＦ 筆數不同);一個字對一個字,標記位置不偏
+  var KEY_EQ = { "\u00b5": "μ", "\u2211": "Σ", "\u2206": "Δ", "\u220f": "Π", "\u03d5": "φ", "\u03f5": "ε", "\u03d1": "θ", "\u03f1": "ρ", "\u03d6": "π", "\u03f0": "κ", "\u2126": "ω", "\u212a": "k", "\u3000": " " };
   // m:每個 key 字元在原字串的位置(標 mark 用);noMap 時不記(建索引用)
   function keyMap(s, noMap) {
     var k = "", m = noMap ? null : [], close = -1;
@@ -2709,11 +2713,13 @@
     // one:單一個希臘字母或數學符號(ζ、ω、∑)也可以搜(巡檢 12-29 06:47:打「ζ」完全沒反應);單一個中文字(比)、英文字母仍不搜
     return { q: q, alias: ACC_ALIAS[q] || TEX_ALIAS[q] || null, subs: subs, strict: /^[a-z]{1,2}$/.test(q), one: /^[\u0370-\u03ff\u2100-\u22ff]$/.test(q) };
   }
+  // 這個查詢能不能搜:2 字以上,或單一個希臘字母、數學符號。doSearch、render(網址 #/search/…)、findHit、拆詞共用,免得一處改了一處漏
+  function canSearch(Q) { return Q.q.length >= 2 || Q.one; }
   // 在 key 裡找所有命中([i, i+n)),逐一檢查;有下標相符的優先。km = keyMap(s)(需要下標判斷時才用得到 m)
   //   from/to:只收原文位置落在 [from, to) 的命中
   function findHit(s, km, Q, from, to) {
     var k = km.k, best = null, list = [], i, m;
-    if (Q.q.length >= 2 || Q.one) for (i = k.indexOf(Q.q); i >= 0; i = k.indexOf(Q.q, i + 1)) list.push([i, Q.q.length]);
+    if (canSearch(Q)) for (i = k.indexOf(Q.q); i >= 0; i = k.indexOf(Q.q, i + 1)) list.push([i, Q.q.length]);
     var nq = list.length;   // 前 nq 筆是 q 本身的命中,後面是別名的
     if (Q.alias) {
       if (typeof Q.alias === "string") { for (i = k.indexOf(Q.alias); i >= 0; i = k.indexOf(Q.alias, i + 1)) list.push([i, Q.alias.length]); }
@@ -2761,7 +2767,7 @@
       p = trimPunct(p.replace(/\ue000/g, ","));   // 拆出來的詞也去頭尾標點和引號(「「阻尼」 共振」;巡檢 12-29 06:47)
       if (!p) return;
       var Q = searchQuery(p); Q.raw = p;
-      if (!(Q.q.length >= 2 || Q.alias || Q.one)) { ignored.push(p); return; }
+      if (!(canSearch(Q) || Q.alias)) { ignored.push(p); return; }
       if (!seen[Q.q]) { seen[Q.q] = 1; out.push(Q); }
     });
     if (parts.length < 2) return null;
@@ -2808,20 +2814,22 @@
   // doSearch 用的整套決定(search_test / tilde_search_test 直接呼叫):先整串;0 筆才依空白拆詞;
   //   結果還不到 5 筆又有頓號、逗號、分號時,標點也當分隔,比原本多才換(整串就命中的排最前面,不會因此變少)
   //   整串本來就有結果、拆完只剩一個詞時不換(「1,000」不會變成只搜「000」)。每個詞都太短(「比 率」)→ short 列出來
+  //   12-30 22:47:空白也是整串不到 5 筆就試拆(「阻尼 ζ」整串 1 筆),比整串多才採用;整串 0 筆時照舊一律採用(畫面要寫已忽略)
   function pickSearch(list, raw, Q, ranked) {
-    var split = null, short = null;
-    if (!ranked.length) split = splitSearch(list, raw, false);
-    if (split && !split.Qs.length) { short = split.ignored; split = null; }
+    var split = null, short = null, whole = new Set(ranked.map(function (o) { return o.x; }));
+    function wholeFirst(sp) { sp.ranked = sp.ranked.filter(function (o) { return whole.has(o.x); }).concat(sp.ranked.filter(function (o) { return !whole.has(o.x); })); return sp; }
+    if (ranked.length < 5) {
+      var sw = splitSearch(list, raw, false);
+      if (sw && !sw.Qs.length) { if (!ranked.length) short = sw.ignored; sw = null; }
+      if (sw && ranked.length && (sw.Qs.length < 2 || sw.ranked.length <= ranked.length)) sw = null;
+      if (sw) split = wholeFirst(sw);
+    }
     var cur = split ? split.ranked : ranked;
     if (cur.length < 5 && /[，,、；;「」『』“”《》]/.test(raw)) {
       var sp = splitSearch(list, raw, true);
       if (sp && !sp.Qs.length) { if (!cur.length) short = sp.ignored; sp = null; }
       if (sp && ranked.length && sp.Qs.length < 2) sp = null;
-      if (sp && sp.ranked.length > cur.length) {
-        var whole = new Set(ranked.map(function (o) { return o.x; }));
-        sp.ranked = sp.ranked.filter(function (o) { return whole.has(o.x); }).concat(sp.ranked.filter(function (o) { return !whole.has(o.x); }));
-        split = sp;
-      }
+      if (sp && sp.ranked.length > cur.length) split = wholeFirst(sp);
     }
     if (split && split.ranked.length >= ranked.length) return { Qs: split.Qs, ranked: split.ranked, split: split };
     return { Qs: [Q], ranked: ranked, split: null, short: !ranked.length && short && short.length ? short : null };
@@ -2849,7 +2857,7 @@
       }
     } while (s !== prev);
     var sq = searchQuery(s);
-    if (sq.q.length < 2 && !sq.one && searchQuery(o.trim()).q.length >= 2) return o.trim();
+    if (!canSearch(sq) && canSearch(searchQuery(o.trim()))) return o.trim();
     return s;
   }
   // ---- 搜尋比對 end
@@ -2875,7 +2883,7 @@
   function doSearch() {
     var raw = search.value.trim(), qraw = trimPunct(raw), Q = searchQuery(qraw), q = Q.q;   // 比對用的 key(見 keyCh、searchQuery)
     if (raw && sidebar.classList.contains("open")) setMenu(true, true);  // 手機:抽屜只留搜尋框;字刪光也維持,直到關閉
-    if (q.length < 2 && !Q.one) {    // 字數不足(單一個希臘字母、數學符號例外):只還原頁面,不關抽屜
+    if (!canSearch(Q)) {    // 字數不足(單一個希臘字母、數學符號例外):只還原頁面,不關抽屜
       if (/^#\/search\//.test(location.hash)) history.replaceState(null, "", preHash || "#/");
       if (inSearch || searchWait) render();   // 下載中把字刪光:也要畫回原頁
       return;
