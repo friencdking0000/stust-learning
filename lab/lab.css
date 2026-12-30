@@ -45,7 +45,7 @@ a.vl-week:hover{border-color:var(--accent)}
 .vl-week small{display:block;color:var(--muted);font-size:12px}
 
 /* 章節頁 */
-.vl-bar-prog{height:8px;border-radius:4px;background:var(--line-2);overflow:hidden;margin:6px 0}
+.vl-bar-prog{height:8px;border-radius:4px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-2);overflow:hidden;margin:6px 0}   /* 0% 時淺色底軌像已填滿(巡檢 12-28 22:47):底色調淺、加 1px 內框仍看得出是一條軌 */
 .vl-bar-prog i{display:block;height:100%;background:var(--ok)}
 .vl-lessons{list-style:none;padding:0;margin:0;counter-reset:l}
 .vl-lessons li a{display:flex;gap:12px;align-items:center;padding:12px;min-height:56px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
@@ -83,6 +83,13 @@ a.vl-week:hover{border-color:var(--accent)}
 .vl-md mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;max-width:100%}
 /* 行內公式太長(手機)時自己左右滑,不撐寬整頁 */
 #vl-main mjx-container.vl-wide{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle}   /* lab.js 量過比段落寬才加 */
+/* 超寬的公式(lab.js wideMath 標 .vl-ov):底部 4px 軌道;還能往右捲(.vl-xs)時右緣 28px 陰影,捲到底消失(同課程網站 .xs/.mx-ov,巡檢 12-28 22:47) */
+#vl-main mjx-container.vl-ov{padding-bottom:6px;background:linear-gradient(var(--mx-track),var(--mx-track)) left bottom/100% 4px no-repeat;scrollbar-width:thin;scrollbar-color:var(--faint) var(--mx-track)}
+#vl-main mjx-container.vl-ov.vl-xs{background:linear-gradient(var(--mx-track),var(--mx-track)) left bottom/100% 4px no-repeat,linear-gradient(to left,var(--mx-shade),transparent) right top/28px 100% no-repeat}
+#vl-main mjx-container.vl-ov:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+/* 超寬的課文表格(lab.js wideMath 標 .vl-ov):還能往右捲時右緣淡出(格子有底色,背景陰影會被蓋住,改用遮罩),捲到底拿掉;鍵盤聚焦有外框(巡檢 12-29 06:47) */
+#vl-main .vl-md table.vl-ov.vl-xs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
+#vl-main .vl-md table.vl-ov:focus-visible{outline:2px solid var(--accent);outline-offset:2px;-webkit-mask-image:none;mask-image:none}   /* 聚焦時拿掉淡出,外框右邊才看得到 */
 .vl-md code{background:var(--surface-2);padding:1px 5px;border-radius:4px;font-size:.92em}
 .vl-more{margin:10px 0 0}
 .vl-more>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--accent-ink)}

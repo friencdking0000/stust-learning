@@ -175,6 +175,7 @@ a{color:var(--accent-ink)}
 .formula{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--accent-line)}
 .formula:first-of-type{border-top:none}
 .formula .flabel{font-size:13px;color:var(--muted);min-width:160px}
+.formula .fsrc{flex-basis:100%;text-align:right;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .formula .feq{font-size:16px;overflow-x:auto;color:var(--text)}  /* 重點公式:寬的 mjx-container 自己左右滑,右緣陰影與手機底部軌道同題卡(下面 .xs/.mx-ov 選擇器有列 .formula .feq,巡檢 12-17 06:47) */
 
 /* course head + formula cheat-sheet */
@@ -294,6 +295,9 @@ a.btn.ghost:hover{border-color:var(--accent)}
 .note>.ic:first-child{color:var(--accent-ink)}
 .note.warn>.ic:first-child{color:var(--warn-ink)}  /* 要在上一條之後:同權重,後者勝 */
 .note.warn{background:var(--warn-soft);border-color:var(--warn-line)}
+.note.scope{margin:12px 0}
+.note.scope .scope-t{font-size:14px;font-weight:700;margin:0 0 4px;color:var(--text)}
+.note.scope p{margin:0;line-height:1.7}
 .empty{color:var(--faint);padding:30px;text-align:center;background:var(--surface);border-radius:var(--r);border:1px dashed var(--line-2)}
 .btn{background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);border-radius:var(--r-sm);padding:8px 14px;font-size:13.5px;cursor:pointer;font-family:inherit;font-weight:500}
 .btn:hover{background:var(--accent-hover)}

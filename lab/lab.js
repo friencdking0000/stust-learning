@@ -210,7 +210,7 @@
           // 整塊失敗時改成逐段排,壞掉的那一段留原文,其他段照常顯示
           var parts = [].slice.call(el.querySelectorAll("p, li, td, th, summary, .cap, .vl-qtext, .vl-opt, .vl-fb > div"));
           return parts.reduce(function (c, e) { return c.then(function () { return MathJax.typesetPromise([e]).catch(function () {}); }); }, Promise.resolve());
-        }).then(function () { fitMath(el); texDone(el); }, function () { texDone(el); });
+        }).then(function () { fitMath(el); texDone(el); wideMath(el); }, function () { texDone(el); });
       });
       else if (window.__mjErr) return;   // 載入失敗(index.html onerror 已加 .vl-mjfail,原文已顯示):不再等
       else whenMJ().then(function () { tries = 0; go(); });
@@ -231,6 +231,45 @@
       } else if (mw > box.clientWidth) m.classList.add("vl-wide");
     });
   }
+  // 超寬的公式(展開式、.vl-wide 行內式;手機第 14 週第 2 課 413px 只看得到 286px):看得出右邊還有、鍵盤也捲得到(巡檢 12-28 22:47)。
+  //   真的超出才加 .vl-ov、tabindex、role=region 和名稱;還沒捲到底加 .vl-xs(右緣陰影,捲到底拿掉)。沒超寬的不動
+  //   12-29 06:47:課文表格(第 4 週第 2 課)比照公式;表格不加 role(保留表格語意),只加 tabindex 和名稱、右緣淡出
+  var OV_ATTR = ["tabindex", "role", "aria-label"];
+  function setOv(m) {
+    if (!m.classList.contains("vl-ov")) OV_ATTR.forEach(function (k) { m.dataset["vl0" + k.replace("-", "")] = m.hasAttribute(k) ? m.getAttribute(k) : "\u0000"; });   // 先記下原本的(MathJax 自己的 tabindex)
+    m.classList.add("vl-ov"); m.setAttribute("tabindex", "0");
+    if (m.tagName === "TABLE") m.setAttribute("aria-label", "表格（可左右捲動）");
+    else { m.setAttribute("role", "region"); m.setAttribute("aria-label", "公式（可左右捲動）"); }
+  }
+  function unOv(m) {   // 不再超出:還原成原本的屬性
+    if (!m.classList.contains("vl-ov")) return;
+    m.classList.remove("vl-ov", "vl-xs");
+    OV_ATTR.forEach(function (k) { var v = m.dataset["vl0" + k.replace("-", "")]; if (v === undefined || v === "\u0000") m.removeAttribute(k); else m.setAttribute(k, v); });
+  }
+  function wideMath(root) {
+    if (!root || !root.querySelectorAll) return;
+    var ms = [].slice.call(root.querySelectorAll('mjx-container[display="true"], mjx-container.vl-wide, .vl-md table'));
+    var ov = ms.map(function (m) { return m.offsetParent !== null && m.scrollWidth > m.clientWidth + 2; });   // 先全部量完再改;差 1–2px 看不出來,也捲不動
+    ms.forEach(function (m, i) { if (ov[i]) { setOv(m); xsMath(m); } else if (m.offsetParent !== null) unOv(m); });   // 收合著的(量不到)先不動,展開時再量
+  }
+  // 重量:寬度變了(橫放載入再轉直)、收合區塊展開。先拿掉舊的 .vl-wide 和 maxWidth,再 fitMath、wideMath(巡檢 12-29 06:47:
+  //   原本 resize 只跑 wideMath,轉直後行內長式沒被標成 .vl-wide,整頁變 474–610px 寬)
+  function refit(root) {
+    if (!root || !root.querySelectorAll) return;
+    [].forEach.call(root.querySelectorAll("mjx-container.vl-wide"), function (m) {
+      if (m.offsetParent === null) return;   // 收合著的維持原樣
+      unOv(m); m.classList.remove("vl-wide"); m.style.maxWidth = "";
+    });
+    fitMath(root); wideMath(root);
+  }
+  function xsMath(m) { m.classList.toggle("vl-xs", m.scrollLeft + m.clientWidth < m.scrollWidth - 2); }
+  document.addEventListener("scroll", function (e) { var t = e.target; if (t.classList && t.classList.contains("vl-ov")) xsMath(t); }, true);
+  document.addEventListener("toggle", function (e) { var d = e.target; if (d.open && d.closest && d.closest("#vl-main")) refit(d); }, true);   // 收合區塊裡的公式、表格展開後才量得到
+  var wmW = document.documentElement.clientWidth, wmT;
+  window.addEventListener("resize", function () {   // 只有寬度變才重量(手機捲動時網址列伸縮只改高度)
+    var w = document.documentElement.clientWidth; if (w === wmW) return; wmW = w;
+    clearTimeout(wmT); wmT = setTimeout(function () { var mn = document.getElementById("vl-main"); if (mn) refit(mn); }, 200);
+  });
   function fmt(v) { var a = Math.abs(v); return a >= 1000 ? v.toFixed(1).replace(/\.0$/, "") : a >= 100 ? (+v.toFixed(2)).toString() : (+v.toPrecision(5)).toString(); }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "#888"; }
