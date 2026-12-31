@@ -312,8 +312,10 @@ a.btn.ghost:hover{border-color:var(--accent)}
 .snip{display:block;color:var(--muted);font-size:13px;margin-top:4px;line-height:1.6}
 .snip mark,.result b mark{background:var(--mark);color:var(--text);border-radius:3px;padding:0 1px}
 .res-g{font-size:15px;color:var(--accent-ink);margin:18px 0 8px;display:flex;align-items:baseline;gap:8px}  /* 搜尋結果依課程分組 */
-.res-g:first-of-type{margin-top:4px}
+.res-sec:first-child .res-g{margin-top:4px}
 .res-gn{font-size:12.5px;font-weight:400;color:var(--muted)}
+.res-more{display:block;margin:10px 0 4px;min-height:44px;padding:10px 16px;font:inherit;font-size:14px;color:var(--accent-ink);background:var(--surface);border:1px dashed var(--accent-line);border-radius:10px;cursor:pointer;text-align:left;width:100%}
+.res-more:hover{background:var(--accent-soft)}
 
 /* markdown */
 .markdown-body h1{font-size:23px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-top:0}
@@ -1112,3 +1114,149 @@ details.th-sec{padding:10px 14px;margin:10px 0}
 .card-cell:hover>.card{transform:translateY(-2px);box-shadow:var(--shadow-lg);border-color:var(--accent)}
 .home-lab{transition:transform .15s}
 .card-cell:hover>.home-lab{transform:translateY(-2px)}
+
+/* ======================================================================
+   D1 工程製圖(2026-12-31 使用者定案:D1 為主,借 D2 大章號與公式旁符號說明、D4 的 M/K/C/f(t) 固定顏色、D3 首頁「你在第幾站＋繼續」)
+   第一步只套三頁:首頁、振動學習路徑(第 2 章)、學習站第 5 週第 1 課。app.js render() / lab.js route() 依網址加 html.d1;
+   其他頁不加 class,樣子不變。顏色只換變數,既有元件自動跟著換;下面再補製圖專屬的元件。
+   淺色=白圖紙(墨色+藍圖藍),深色=藍晒圖(深藍底淺藍線)。對比:文字色在 --bg / --surface 上都 ≥ 5.3:1
+   ====================================================================== */
+html.d1{
+  --bg:#f5f3ec; --surface:#fdfcf8; --surface-2:#efece3; --line:#cdd2d8; --line-2:#8a939e; --mx-track:var(--line);
+  --text:#17202b; --text-2:#3a4553; --muted:#4f5a68; --faint:#4f5a68;
+  --accent:#1c4fa3; --accent-hover:#163f82; --on-accent:#fff;
+  --accent-soft:#e2e9f5; --accent-line:#b4c4e2; --accent-ink:#1c4fa3;
+  --warn:#b03a0a; --warn-soft:#fbe9df; --warn-line:#efc2a8; --warn-ink:#9a3208;
+  --bad:#b03a0a; --bad-soft:#fbe9df; --bad-line:#efc2a8; --bad-ink:#9a3208;
+  --side:#efece3; --side-2:#fdfcf8; --side-line:#2b3540; --side-active:rgba(28,79,163,.12);
+  --side-text:#17202b; --side-muted:#4f5a68; --side-accent:#1c4fa3; --drawer-edge:#2b3540;
+  --shadow-sm:none; --shadow:0 1px 0 rgba(23,32,43,.05); --shadow-lg:4px 4px 0 var(--accent);
+  --r:0px; --r-sm:2px;
+  --rule:#2b3540; --grid:rgba(28,79,163,.065); --grid-major:rgba(28,79,163,.14);
+  --sym-m:#0b65a8; --sym-k:#985a00; --sym-c:#a3307c; --sym-f:#23794a;
+  --font-mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Mono","Roboto Mono","DejaVu Sans Mono","Noto Sans Mono CJK TC",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  html.d1:not([data-theme="light"]){
+    --bg:#0b2443; --surface:#0f2c51; --surface-2:#133461; --line:#2f4c75; --line-2:#6e8bb3; --row-alt:#123158;
+    --text:#eaf2ff; --text-2:#c3d3ea; --muted:#9fb4d2; --faint:#9fb4d2;
+    --accent:#8cc8ff; --accent-hover:#a9d6ff; --on-accent:#06213f;
+    --accent-soft:#143a66; --accent-line:#2f5a8c; --accent-ink:#8cc8ff;
+    --warn:#ffb27d; --warn-soft:#2a2a3a; --warn-line:#7a5a48; --warn-ink:#ffb27d;
+    --bad:#ffb27d; --bad-soft:#2a2a3a; --bad-line:#7a5a48; --bad-ink:#ffb27d;
+    --side:#0a1f3a; --side-2:#0f2c51; --side-line:#cfe0ff; --side-active:rgba(140,200,255,.16);
+    --side-text:#eaf2ff; --side-muted:#9fb4d2; --side-accent:#8cc8ff; --drawer-edge:#cfe0ff;
+    --shadow-sm:none; --shadow:0 0 0 1px rgba(173,206,255,.10); --shadow-lg:4px 4px 0 var(--accent);
+    --rule:#cfe0ff; --grid:rgba(173,206,255,.06); --grid-major:rgba(173,206,255,.13);
+    --sym-m:#6ec6ff; --sym-k:#ffc44d; --sym-c:#f48ad7; --sym-f:#73e3a0;
+  }
+}
+html.d1[data-theme="dark"]{
+  --bg:#0b2443; --surface:#0f2c51; --surface-2:#133461; --line:#2f4c75; --line-2:#6e8bb3; --row-alt:#123158;
+  --text:#eaf2ff; --text-2:#c3d3ea; --muted:#9fb4d2; --faint:#9fb4d2;
+  --accent:#8cc8ff; --accent-hover:#a9d6ff; --on-accent:#06213f;
+  --accent-soft:#143a66; --accent-line:#2f5a8c; --accent-ink:#8cc8ff;
+  --warn:#ffb27d; --warn-soft:#2a2a3a; --warn-line:#7a5a48; --warn-ink:#ffb27d;
+  --bad:#ffb27d; --bad-soft:#2a2a3a; --bad-line:#7a5a48; --bad-ink:#ffb27d;
+  --side:#0a1f3a; --side-2:#0f2c51; --side-line:#cfe0ff; --side-active:rgba(140,200,255,.16);
+  --side-text:#eaf2ff; --side-muted:#9fb4d2; --side-accent:#8cc8ff; --drawer-edge:#cfe0ff;
+  --shadow-sm:none; --shadow:0 0 0 1px rgba(173,206,255,.10); --shadow-lg:4px 4px 0 var(--accent);
+  --rule:#cfe0ff; --grid:rgba(173,206,255,.06); --grid-major:rgba(173,206,255,.13);
+  --sym-m:#6ec6ff; --sym-k:#ffc44d; --sym-c:#f48ad7; --sym-f:#73e3a0;
+}
+/* 方格紙:8px 細格+40px 粗格 */
+html.d1 body{background-color:var(--bg);background-image:linear-gradient(var(--grid-major) 1px,transparent 1px),linear-gradient(90deg,var(--grid-major) 1px,transparent 1px),linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:40px 40px,40px 40px,8px 8px,8px 8px;background-position:-1px -1px}
+html.d1 .mono,html.d1 .d1-lbl{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.d1-lbl{font-size:12px;letter-spacing:.08em;color:var(--muted)}
+/* 側欄=圖紙左邊的標題欄 */
+html.d1 #sidebar{box-shadow:none;border-right:1.5px solid var(--rule)}
+html.d1 .brand{color:var(--side-text)}
+html.d1 .brand .logo{filter:none}
+html.d1 #search{border-color:var(--line-2)}
+html.d1 .step-no{border-radius:0;box-shadow:none;font-family:var(--font-mono)}
+html.d1 .tab.active{border-radius:0}
+html.d1 .lead{box-shadow:none;border-left:3px solid var(--accent)}
+html.d1 .progwrap{border-radius:0;height:8px;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--line-2) calc(10% - 1px) 10%),var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-2)}
+html.d1 .progbar{border-radius:0}
+html.d1 .chip{border-radius:0;font-family:var(--font-mono);font-size:12px;letter-spacing:.02em}
+
+/* ---- 首頁 ---- */
+.d1-sheet{margin:0 0 6px}
+html.d1 .home-h1{font-size:clamp(30px,3.2vw,40px);letter-spacing:.01em}
+html.d1 .home-h1 .logo{filter:none}
+.d1-station{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 20px;align-items:center;background:var(--surface);border:1.5px solid var(--rule);padding:16px 18px;margin:0 0 26px;position:relative}
+.d1-station::before{content:"";position:absolute;left:-1.5px;top:-1.5px;width:12px;height:12px;border-left:3px solid var(--accent);border-top:3px solid var(--accent)}
+.d1-station h2{font-size:13px;margin:0 0 4px;font-weight:600;color:var(--muted);font-family:var(--font-mono);letter-spacing:.08em}
+.d1-station .st-where{font-size:19px;font-weight:700;margin:0 0 10px;line-height:1.45}
+.d1-station .st-where small{display:block;font-size:13.5px;font-weight:400;color:var(--text-2)}
+.st-line{list-style:none;display:flex;gap:0;padding:0;margin:0;align-items:center;max-width:560px}
+.st-line li{flex:1;position:relative;height:18px}
+.st-line li::before{content:"";position:absolute;left:0;right:0;top:8px;height:2px;background:var(--line-2)}
+.st-line li span{position:absolute;left:50%;top:3px;width:12px;height:12px;margin-left:-6px;border:2px solid var(--line-2);background:var(--surface);box-sizing:border-box}
+.st-line li.done span{background:var(--accent);border-color:var(--accent)}
+.st-line li.now span{width:18px;height:18px;top:0;margin-left:-9px;border:3px solid var(--accent);background:var(--surface)}
+.st-line li.done::before{background:var(--accent)}
+.st-meta{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.st-acts{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.st-go{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 18px;background:var(--accent);color:var(--on-accent);border:1.5px solid var(--accent);text-decoration:none;font-weight:700;white-space:nowrap}
+.st-go:hover{box-shadow:4px 4px 0 var(--rule)}
+.st-go.ghost{background:var(--surface);color:var(--accent-ink);font-weight:600}
+@media (max-width:640px){ .d1-station{grid-template-columns:1fr} .st-acts{flex-direction:row;flex-wrap:wrap} .st-go{flex:1 1 auto} }
+html.d1 .card{border:1.5px solid var(--rule);border-radius:0;box-shadow:none;padding:16px 18px 14px}
+html.d1 .card-cell>.card{padding-bottom:60px}   /* 振動卡底部留給「互動學習站」連結 */
+html.d1 .card:hover,html.d1 .card-cell:hover>.card{box-shadow:4px 4px 0 var(--accent);border-color:var(--rule)}
+.ccode{flex:none;font-family:var(--font-mono);font-size:12px;letter-spacing:.06em;color:var(--accent-ink);border:1px solid var(--accent-line);padding:1px 6px;line-height:1.6;margin-top:1px}
+html:not(.d1) .ccode{display:none}
+html.d1 .card .pt-gl{border-top:1px solid var(--line);padding-top:6px;margin-top:8px}
+html.d1 .xrow{border-radius:0;box-shadow:none;border-width:1px 1px 1px 3px;border-left-color:var(--accent)}
+
+/* ---- 學習路徑章節(振動) ---- */
+html.d1 .step{border:1.5px solid var(--rule);box-shadow:none}
+.ch-open{display:none}
+html.d1 .ch-open{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 22px;align-items:end;padding:6px 0 16px;margin:0 0 14px;border-bottom:1.5px solid var(--rule)}
+.ch-no{font-size:clamp(64px,8vw,112px);font-weight:200;line-height:.82;color:var(--accent);letter-spacing:-.04em;font-variant-numeric:lining-nums tabular-nums;grid-row:1/3}
+.ch-t{font-size:clamp(20px,2.2vw,26px);font-weight:800;line-height:1.3;margin:0}
+.ch-meta{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}
+@media (max-width:640px){ html.d1 .ch-open{gap:2px 14px} }
+html.d1 .formulas{background:transparent;border:0;padding:0;margin:8px 0 20px}
+html.d1 .formulas .ft{font-family:var(--font-mono);letter-spacing:.06em;color:var(--muted);font-weight:600;margin-bottom:10px}
+/* 公式框:細線框+十字對位記號;符號表(零件表)桌機放公式旁、手機收在公式下 */
+html.d1 .formula{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"lab" "eq" "pl" "vars" "src";gap:4px 22px;align-items:start;background:var(--surface);border:1px solid var(--line-2);padding:12px 14px 10px;margin:0 0 14px}
+html.d1 .formula:first-of-type{border-top:1px solid var(--line-2)}
+html.d1 .formula::before,html.d1 .formula::after{content:"";position:absolute;width:13px;height:13px;pointer-events:none;background:linear-gradient(var(--rule),var(--rule)) center/1px 100% no-repeat,linear-gradient(var(--rule),var(--rule)) center/100% 1px no-repeat}
+html.d1 .formula::before{left:-7px;top:-7px}
+html.d1 .formula::after{right:-7px;bottom:-7px}
+html.d1 .formula .flabel{grid-area:lab;min-width:0;font-weight:700;color:var(--text);display:flex;justify-content:space-between;gap:10px}
+html.d1 .formula .feq{grid-area:eq;font-size:17px;padding:4px 0}
+html.d1 .formula .fplain{grid-area:pl;margin:0}
+html.d1 .formula .fvars{grid-area:vars;max-width:none;margin:4px 0 0}
+html.d1 .formula .fsrc{grid-area:src}
+.fno{display:none}
+html.d1 .fno{display:inline;font-family:var(--font-mono);font-weight:500;color:var(--muted);font-size:12.5px;white-space:nowrap}
+@media (min-width:1100px){
+  html.d1 .formula.has-vars{grid-template-columns:minmax(0,1.2fr) minmax(250px,1fr);grid-template-areas:"lab vars" "eq vars" "pl vars" "src vars";grid-template-rows:auto auto auto 1fr}
+  html.d1 .formula.has-vars .fvars{margin:0;border-left:1px dashed var(--line-2);padding-left:12px}
+  html.d1 .formula.has-vars .fsrc{align-self:end;text-align:left}
+}
+html.d1 .fvars td{border-bottom-color:var(--line)}
+html.d1 .fvars tr:last-child td{border-bottom:0}
+/* 常見錯誤／坑點:紅線註記(左側橘紅線+標籤),不劃刪除線,照常好讀 */
+html.d1 .fvars .fnote{border-left:2px solid var(--warn);padding-left:6px;color:var(--warn-ink)}
+/* M、K、C、f(t) 固定顏色(app.js symColor() 在排好的 SVG 上標 data-sym) */
+html.d1 [data-sym="M"]{fill:var(--sym-m)} html.d1 [data-sym="K"]{fill:var(--sym-k)} html.d1 [data-sym="C"]{fill:var(--sym-c)} html.d1 [data-sym="f"]{fill:var(--sym-f)}
+.d1-legend{display:none}
+html.d1 .d1-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted);margin:0 0 10px;font-family:var(--font-mono)}
+.d1-legend i{font-style:italic;font-weight:700;font-family:"Times New Roman",serif;font-size:15px;margin-right:3px}
+.d1-legend .lm{color:var(--sym-m)} .d1-legend .lk{color:var(--sym-k)} .d1-legend .lc{color:var(--sym-c)} .d1-legend .lf{color:var(--sym-f)}
+/* 筆記:節號變圖號框;「白話」「專業說法」變框 */
+.secno{display:inline-block;font-family:var(--font-mono);font-size:.72em;font-weight:600;color:var(--accent-ink);border:1.5px solid var(--accent);padding:0 6px;margin-right:10px;vertical-align:.12em;letter-spacing:.04em}
+html.d1 .markdown-body h2{border-bottom:1.5px solid var(--rule);color:var(--text)}
+.d1-box{border-left:3px solid var(--accent);background:var(--surface);padding:2px 16px 4px;margin:10px 0 16px}
+.d1-box>h3:first-child{display:inline-block;margin:0 0 4px -16px;padding:1px 8px;font-size:12.5px;background:var(--accent);color:var(--on-accent);font-weight:700}
+.d1-box.pro{border-left-color:var(--line-2)}
+.d1-box.pro>h3:first-child{background:var(--text-2);color:var(--surface)}
+html.d1 .markdown-body table{border-radius:0}
+/* D1 側欄底色是淺米色:舊規則寫死白字會看不見(巡檢 12-31 14:47) */
+html.d1 .cnav:hover,html.d1 .cnav.active,html.d1 #menu-btn,html.d1 #search-btn,html.d1 .side-top #tutor-btn{color:var(--side-text)}
+/* D1 手機公式框:左右 padding 8px、式子 15px,讓式子回到不用橫滑 */
+@media (max-width:640px){ html.d1 .formula{padding-left:8px;padding-right:8px} html.d1 .formula .feq{font-size:15px} }

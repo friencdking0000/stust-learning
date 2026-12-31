@@ -194,7 +194,7 @@
         return MathJax.typesetPromise(batch).then(function () { batch.forEach(texDone); return new Promise(function (r) { setTimeout(r, 0); }); }).then(next);
       }
       return next();
-    }).then(function () { texDone(el); if (el.isConnected) { mjNowrap(el); xsScan(el); mxOv(el); } }).catch(function () { texDone(el); });   // 排版出錯也要顯示原文
+    }).then(function () { texDone(el); if (el.isConnected) { mjNowrap(el); xsScan(el); mxOv(el); symColor(el); } }).catch(function () { texDone(el); });   // 排版出錯也要顯示原文
     return mjq;
   }
   // 行內公式和緊接的標點包在一起不換行(句點不會單獨掉到下一行);display 公式不動
@@ -691,6 +691,7 @@
   function render() {  // 重畫目前網址的頁面(不動抽屜;搜尋字數不足時用它還原)
     inSearch = false; searchWait = false; slowClear();
     if (!hashOK()) history.replaceState(null, "", "#/");
+    document.documentElement.classList.toggle("d1", isD1(location.hash));
     var sm = location.hash.match(/^#\/search\/(.*)$/);   // 搜尋結果頁:上一頁回來時把字填回搜尋框再搜一次
     if (sm) {
       var sq = decodeURIComponent(sm[1]).trim();
@@ -731,6 +732,69 @@
   }
 
   var LOGO = (document.querySelector(".brand .logo") || {}).outerHTML || "";  // 與側欄同一份 SVG
+
+  /* ---------- D1 工程製圖(第一步:首頁、振動學習路徑、學習站 5-1;其他頁 html 沒有 d1,樣子不變) ---------- */
+  function isD1(h) { return !h || h === "#" || h === "#/" || /^#\/c\/VIBRATION(?:\/steps(?:\/[^/]*)?)?\/?$/.test(h); }
+  var CCODE = { VIBRATION: "VIB", "Nano-positioning": "NPS", PHYSICAL: "PMT", NANOMATERIALS: "XRD", SEMINAR_ETHICS: "ETH", MECHATRONICS_PLC: "PLC" };
+  function ccode(c) { return CCODE[c.id] || String(c.id).slice(0, 3).toUpperCase(); }
+  // 閱讀紀錄(首頁「你在第幾站」):使用者自己打開(或用網址指定)某一章時記下課與章號;只存這台裝置
+  var LKEY = "stust_last";
+  function lastGet() { try { var o = JSON.parse(lsGet(LKEY) || "null"); return o && byId(o.cid) ? o : null; } catch (e) { return null; } }
+  function lastSet(c, i) { var s = c.steps && c.steps[i]; if (s) lsSet(LKEY, JSON.stringify({ cid: c.id, step: s.step, at: Date.now() })); }
+  // 學習站(lab/)上次做到的課:lab.js 存在 stust_lab_v1.last
+  function labLast() { try { var o = JSON.parse(lsGet("stust_lab_v1") || "null"); return o && o.last && /^#\/ch\/\d+\/l\/\d+$/.test(o.last.href) ? o.last : null; } catch (e) { return null; } }
+  function stationHtml() {
+    var L = lastGet(), c = L ? byId(L.cid) : byId("VIBRATION") || D.courses[0], i = -1, ll = labLast();
+    if (!c || !c.steps || !c.steps.length) return "";
+    if (L) c.steps.forEach(function (s, k) { if (+s.step === +L.step) i = k; });
+    var fresh = i < 0; if (fresh) i = firstMain(c);
+    var s = c.steps[i], p = allProg()[c.id] || {}, pr = courseProg(c);
+    var line = '<ol class="st-line" aria-label="' + attr(c.title) + "：共 " + c.steps.length + " 章，完成 " + pr.done + ' 章">' + c.steps.map(function (x, k) {
+      return '<li class="' + (k === i ? "now" : p[x.step] ? "done" : "") + '" title="第 ' + x.step + " 章 " + attr(x.title) + '"><span></span></li>';
+    }).join("") + "</ol>";
+    var href = "#/c/" + encodeURIComponent(c.id) + "/steps/" + stepTok(c, i);
+    return '<section class="d1-station" aria-labelledby="st-h"><div><h2 id="st-h">' + (fresh ? "從這裡開始" : "你在") + "</h2>" +
+      '<p class="st-where">' + esc(c.title) + " 第 " + s.step + " 章（第 " + (i + 1) + " 站／共 " + c.steps.length + ' 站）<small>' + esc(s.title) + "</small></p>" + line +
+      '<p class="st-meta">' + (fresh ? "還沒有閱讀紀錄：打開任何一章，這裡就會記住你讀到哪。" : "已完成 " + pr.done + " / " + pr.total + " 章（在每章的「完成」打勾）。紀錄只存在這台裝置。") + "</p></div>" +
+      '<div class="st-acts"><a class="st-go" href="' + href + '">' + (fresh ? "開始讀" : "繼續讀") + " " + ico("arr-r") + "</a>" +
+      (ll && c.id === "VIBRATION" ? '<a class="st-go ghost" href="lab/' + attr(ll.href) + '">互動練習：接著上次</a>' : "") + "</div></section>";
+  }
+  // MathJax 排好的 SVG:M、K、C(含 C_c、K_r 的主體,不含下標)和後面接 ( 的 f 標上 data-sym,CSS 依 D4 固定上色
+  var SYMC = { "1D440": "M", "1D43E": "K", "1D436": "C", "1D453": "f" };
+  function capNb(e) {   // 旁邊緊接一個大寫字母(斜體 1D434–1D44D 或正體 41–5A)的 mi
+    var u = e && e.getAttribute && e.getAttribute("data-mml-node") === "mi" && e.querySelectorAll("use").length === 1 && e.querySelector("use"), c = u && parseInt(u.getAttribute("data-c"), 16);
+    return !!c && ((c >= 0x1D434 && c <= 0x1D44D) || (c >= 0x41 && c <= 0x5A));
+  }
+  function symColor(root) {
+    if (!root || !document.documentElement.classList.contains("d1")) return;
+    [].forEach.call(root.querySelectorAll('mjx-container g[data-mml-node="mi"]'), function (g) {
+      var u = g.querySelector("use"), k = u && SYMC[u.getAttribute("data-c")];
+      if (!k || g.querySelectorAll("use").length !== 1) return;
+      var p = g.parentNode;   // 下標裡的 M、K(像 ω_K)不上色
+      if (p && p.getAttribute && /^(msub|msup|msubsup)$/.test(p.getAttribute("data-mml-node") || "") && p.firstElementChild !== g) return;
+      if (capNb(g.previousElementSibling) || capNb(g.nextElementSibling)) return;   // CF(峰值因子)這種大寫縮寫不是阻尼 C
+      if (k === "f") { var n = g.nextElementSibling; if (!n || n.getAttribute("data-mml-node") !== "mo" || !(n.querySelector('use[data-c="28"]'))) return; }
+      g.setAttribute("data-sym", k);
+    });
+  }
+  // 筆記:「## 2-1. 標題」的節號變圖號框;「### 白話」「### 專業說法」和後面到下一個標題的段落包成框
+  function d1Note(body) {
+    if (!body || !document.documentElement.classList.contains("d1")) return;
+    [].forEach.call(body.querySelectorAll("h2"), function (h) {
+      var m = /^(\d+-\d+)\.\s*/.exec(h.textContent);
+      if (m && h.firstChild && h.firstChild.nodeType === 3 && h.firstChild.nodeValue.indexOf(m[0]) === 0) {
+        h.firstChild.nodeValue = h.firstChild.nodeValue.slice(m[0].length);
+        var sp = document.createElement("span"); sp.className = "secno"; sp.textContent = m[1]; h.insertBefore(sp, h.firstChild);
+      }
+    });
+    [].forEach.call(body.querySelectorAll("h3"), function (h) {
+      var t = h.textContent.trim(), kind = /^白話/.test(t) ? "plain" : /^專業說法/.test(t) ? "pro" : "";
+      if (!kind || h.parentNode.classList.contains("d1-box")) return;
+      var box = document.createElement("div"); box.className = "d1-box " + kind;
+      h.parentNode.insertBefore(box, h);
+      var n = h; while (n && !(n !== h && /^H[1-3]$/.test(n.nodeName))) { var nx = n.nextSibling; box.appendChild(n); n = nx; }
+    });
+  }
   function renderHome() {
     if (!D.courses.length) {   // data.js 沒載到(逾時或被擋):跟 index.html 的 15 秒提示同一段訊息
       if (window.stustBootFail) window.stustBootFail(); else main.innerHTML = '<div class="boot-fail" role="alert"><h2>載入失敗</h2><p>請重新整理。</p></div>';
@@ -738,14 +802,14 @@
     }
     setTitle([]);
     main.innerHTML =
-      '<header class="chead"><h1 class="home-h1"><span class="hk">' + LOGO + 'st</span>ust<b>class</b> 互動學習網站</h1><p class="sub home-sub"><span class="hs">' + ["六門課程", "學習路徑", "原教材例題專業詳解", "術語註釋", "互動測驗"].map(function (t) { return '<span class="nw">' + t + "</span>"; }).join("") + '</span></p></header>' +
+      '<header class="chead"><p class="d1-sheet d1-lbl">SHEET 00 · 圖紙目錄 · 六門課</p><h1 class="home-h1"><span class="hk">' + LOGO + 'st</span>ust<b>class</b> 互動學習網站</h1><p class="sub home-sub"><span class="hs">' + ["六門課程", "學習路徑", "原教材例題專業詳解", "術語註釋", "互動測驗"].map(function (t) { return '<span class="nw">' + t + "</span>"; }).join("") + '</span></p></header>' + stationHtml() +
       '<div class="cards">' + D.courses.map(function (c) {
         var pr = courseProg(c);
         var prog = pr.total ? '<div class="progwrap"><div class="progbar" style="width:' + pr.pct + '%"></div></div><div class="progtxt">學習進度 ' + pr.done + "/" + pr.total + "（" + pr.pct + "%）</div>" : "";
         var np = c._stub ? cnt(c, "problems") : allProblems(c).length;
         var lab = labHomeLink(c);
         return (lab ? '<div class="card-cell">' : "") +
-          '<a class="card" href="#/c/' + encodeURIComponent(c.id) + '"><div class="card-top"><h3>' + esc(c.title) + "</h3></div><p>" + esc(c.summary) + "</p>" + prog +
+          '<a class="card" href="#/c/' + encodeURIComponent(c.id) + '"><div class="card-top"><h3>' + esc(c.title) + '</h3><span class="ccode" aria-hidden="true">' + ccode(c) + "</span></div><p>" + esc(c.summary) + "</p>" + prog +
           (np ? '<div class="progtxt pt-gl"><span class="pt-in"><span class="pt-a">例題 ' + np + " 題（原教材 " + (c._stub ? cnt(c, "probOrig") : allProblems(c).filter(function (x) { return x.p.origin === "原教材"; }).length) + "&nbsp;· 其餘依講義改編）</span><span class=\"nw\">" + (c._stub ? cnt(c, "glossary") : (c.glossary || []).length) + " 條術語註釋</span></span></div>" : "") +
           '<div class="chips">' + c.topics.slice(0, 3).map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("") +
           (c.topics.length > 3 ? '<span class="chip more">+' + (c.topics.length - 3) + "</span>" : "") + "</div></a>" +
@@ -865,7 +929,7 @@
       h += lazyDetails("cheat", sumChev() + "公式速查（" + nF + " 式，附符號說明）", function () {
         return c.steps.map(function (s) {
           if (!s.formulas || !s.formulas.length) return "";
-          return '<div class="fgroup"><div class="fg-t">第 ' + s.step + " 章 · " + esc(s.title) + "</div>" + s.formulas.map(formulaHtml).join("") + "</div>";
+          return '<div class="fgroup"><div class="fg-t">第 ' + s.step + " 章 · " + esc(s.title) + "</div>" + s.formulas.map(function (f) { return formulaHtml(f); }).join("") + "</div>";
         }).join("");
       });
       var nSym = {};
@@ -915,8 +979,9 @@
   // 最後一行不要只剩一兩個字(桌機 u10 O3 的「例。」):結尾 4 個純文字字元包成不斷行。結尾是標籤、實體或公式(\ $)就不動
   function keepTail(h) { var m = /[^<>&;\s\\$]{4}$/.exec(h); return m ? h.slice(0, m.index) + '<span class="nobr">' + m[0] + "</span>" : h; }
   // 公式 + 白話 + 符號說明表
-  function formulaHtml(f) {
-    var h = '<div class="formula"><span class="flabel">' + esc(f.label) + '</span><span class="feq">\\[' + esc(f.tex) + '\\]</span>';  // esc:TeX 裡的 < 會被當成 HTML 標籤
+  function formulaHtml(f, no) {   // no:D1 章節頁的式號「(2.1)」(公式速查、單元頁不傳)
+    var hv = f.vars && f.vars.length;
+    var h = '<div class="formula' + (hv ? " has-vars" : "") + '"><span class="flabel">' + (no ? "<span>" + esc(f.label) + '</span><span class="fno">式 ' + esc(no) + "</span>" : esc(f.label)) + '</span><span class="feq">\\[' + esc(f.tex) + '\\]</span>';  // esc:TeX 裡的 < 會被當成 HTML 標籤
     if (f.plain) h += '<div class="fplain">' + inl(f.plain) + "</div>";
     if (f.vars && f.vars.length) h += '<table class="fvars"><tbody>' + f.vars.map(function (v) {
       return '<tr><td class="fs">\\(' + esc(v.s) + '\\)</td><td class="fname">' + inl(v.name || "") +
@@ -1094,9 +1159,14 @@
       '<span class="pc-go">開始練習 ' + ico("arr-r") + "</span></a>";
   }
   function stepBodyHtml(c, s, si) {
-    var h = hasUnit(c, s.step) ? '<div class="ucta"><a class="btn" href="' + unitHref(c, s.step) + '">打開完整單元頁</a><span>這一章的目標、講課、練習、小考和閱讀，一頁讀完</span></div>' : "";
+    // D1 章首(只有 html.d1 時顯示):D2 的大章號+製圖圖號
+    var h = '<div class="ch-open"><span class="ch-no" aria-hidden="true">' + (s.step < 10 ? "0" : "") + s.step + '</span><p class="d1-lbl">' + ccode(c) + "-" + (s.step < 10 ? "0" : "") + s.step + " · 第 " + s.step + ' 章</p><div><p class="ch-t">' + esc(s.title) + '</p><p class="ch-meta d1-lbl">' +
+      [(s.formulas || []).length ? "式 " + s.formulas.length + " 條" : "", (s.problems || []).length ? "例題 " + s.problems.length + " 題" : "", s.ref ? esc(s.ref) : ""].filter(Boolean).map(function (x) { return "<span>" + x + "</span>"; }).join("") + "</p></div></div>";
+    h += hasUnit(c, s.step) ? '<div class="ucta"><a class="btn" href="' + unitHref(c, s.step) + '">打開完整單元頁</a><span>這一章的目標、講課、練習、小考和閱讀，一頁讀完</span></div>' : "";
     if (s.formulas && s.formulas.length) {
-      h += '<div class="formulas"><div class="ft">重點公式（表格是每個符號的意思）</div>' + s.formulas.map(formulaHtml).join("") + "</div>";
+      h += '<div class="formulas"><div class="ft">重點公式（表格是每個符號的意思）</div>' +
+        '<p class="d1-legend" aria-hidden="true">符號顏色：<span class="lm"><i>M</i>質量</span><span class="lk"><i>K</i>剛性</span><span class="lc"><i>C</i>阻尼</span><span class="lf"><i>f</i>(t) 外力</span></p>' +
+        s.formulas.map(function (f, k) { return formulaHtml(f, "(" + s.step + "." + (k + 1) + ")"); }).join("") + "</div>";
     }
     if (s.noteIndex >= 0 && c.notes[s.noteIndex]) h += '<div class="markdown-body">' + noteMd(c.notes[s.noteIndex]) + "</div>";
     else h += '<p class="note">' + ico("info") + ' 本步驟重點見課程主筆記（見「筆記」分頁）。</p>';
@@ -1146,18 +1216,19 @@
     function setExp(i, open) { var h = cont.querySelector('.step[data-i="' + i + '"] .step-hb'); if (h) h.setAttribute("aria-expanded", open); }
     function toggle(stepEl, i) {
       var body = document.getElementById("sb" + i);
-      if (body.classList.contains("collapsed")) { if (!body.innerHTML) fill(body, i); body.classList.remove("collapsed"); setExp(i, true); }
+      if (body.classList.contains("collapsed")) { if (!body.innerHTML) fill(body, i); body.classList.remove("collapsed"); setExp(i, true); lastSet(c, i); }
       else { body.classList.add("collapsed"); setExp(i, false); }
     }
     function fill(body, i) {
       body.innerHTML = stepBodyHtml(c, c.steps[i], i);
+      d1Note(body.querySelector(".markdown-body"));
       bindLazyDetails(body, ".res-item", nestLazy);
       bindThumbs(body, c.steps[i]).then(function () { annotateTerms(body.querySelector(".markdown-body"), c); });
     }
     function openStep(i) {
       var st = cont.querySelector('.step[data-i="' + i + '"]'), body = document.getElementById("sb" + i); if (!st) return;
       if (!body.innerHTML) fill(body, i);
-      body.classList.remove("collapsed"); setExp(i, true);
+      body.classList.remove("collapsed"); setExp(i, true); lastSet(c, i);
       st.scrollIntoView({ behavior: scrollBeh(), block: "start" });
     }
     cont.addEventListener("click", function (e) {
@@ -1183,7 +1254,7 @@
     // 預設展開網址指定的那一章;沒指定就是 firstMain(第 0 章這種前導章很長,手機上一展開整頁好幾萬 px)
     var first = openIdx || 0;
     var fb = document.getElementById("sb" + first);
-    if (fb) { fill(fb, first); fb.classList.remove("collapsed"); setExp(first, true); }
+    if (fb) { fill(fb, first); fb.classList.remove("collapsed"); setExp(first, true); if (!stay) lastSet(c, first); }
     if (first > 0 && !stay) setTimeout(function () { openStep(first); }, 0);  // 等 renderCourse 的 scrollTo(0,0) 之後
   }
   function bindThumbs(body, s) {
@@ -1924,6 +1995,7 @@
         if (!u) return uLoadFail(box, "找不到這個單元的資料", go);
         main.innerHTML = unitHtml(c, u, step, ust);
         bindUnit(c, u, step, ust);
+        lastSet(c, si);   // 完整單元頁也算閱讀紀錄(首頁「你在第幾站」)
         var t = typeset(main);
         if (sec && sec !== "goals") { uJump(sec, false); t.then(function () { uJump(sec, false); }); }
       }, function () { uLoadFail(box, "單元資料載入失敗", go); });
@@ -2880,6 +2952,22 @@
     var el = main.querySelector(".boot-n"); if (!el) return;
     el.textContent = "（已載 " + D.courses.filter(function (c) { return !c._stub; }).length + "／" + D.courses.length + " 課）";
   }
+  // 搜尋結果:課名旁的筆數(沒列完的寫「13 筆，先列 6 筆」)
+  var SR = null;
+  function resGn(g) { return g.show < g.length ? g.length + " 筆，先列 " + g.show + " 筆" : g.length + " 筆"; }
+  // 「再列其餘 N 筆」:補上這課其餘的卡片,焦點給第一張新卡(不捲動:它就在按鈕原本的位置),記進 history.state 讓返回時還是展開的
+  function moreResults(btn) {
+    var g = SR && SR.groups[+btn.dataset.g], sec = btn.closest(".res-sec"); if (!g || !sec) return;
+    var box = sec.querySelector(".results"), from = g.show;
+    box.insertAdjacentHTML("beforeend", g.slice(from).map(SR.card).join(""));
+    g.show = g.length; sec.querySelector(".res-gn").textContent = resGn(g);
+    var first = box.children[from]; btn.remove();
+    if (first) first.focus({ preventScroll: true });
+    var nShow = SR.groups.reduce(function (t, x) { return t + x.show; }, 0), live = document.getElementById("srch-n");
+    if (live && nShow >= SR.total) { live.dataset.n = live.textContent = live.textContent.replace(/^共 (\d+) 筆，先列 \d+ 筆（各課底下可再列其餘）/, "$1 筆結果"); }
+    else if (live) live.dataset.n = live.textContent = live.textContent.replace(/先列 \d+ 筆/, "先列 " + nShow + " 筆");
+    stateSet({ srchOpen: SR.groups.filter(function (x) { return x.show >= x.length && x.length > 3; }).map(function (x) { return x[0].ctitle; }).concat(((history.state || {}).srchOpen || [])).filter(function (t, i, a) { return a.indexOf(t) === i; }) });
+  }
   function doSearch() {
     var raw = search.value.trim(), qraw = trimPunct(raw), Q = searchQuery(qraw), q = Q.q;   // 比對用的 key(見 keyCh、searchQuery)
     if (raw && sidebar.classList.contains("open")) setMenu(true, true);  // 手機:抽屜只留搜尋框;字刪光也維持,直到關閉
@@ -2892,6 +2980,7 @@
     var sh0 = "#/search/" + encodeURIComponent(raw), cur = location.hash.match(/^#\/search\/(.*)$/);
     if (!cur) { preHash = location.hash || "#/"; history.pushState(null, "", sh0); }
     else if (decodeURIComponent(cur[1]) !== raw) history.replaceState(null, "", sh0);
+    document.documentElement.classList.remove("d1");   // 搜尋結果頁不在 D1 第一步的範圍
     // 搜尋要全部課程的內文:第一次搜尋時把還沒載的課都載進來(第二輪改成另外產生的搜尋索引)
     if (D.courses.some(function (c) { return c._stub; })) {
       var first = !searchWait || !allP;   // 剛開始等,或上一次已失敗(allP 清掉)後又打字:重新計時;連續打字時 allP 還在,不重設
@@ -2925,10 +3014,15 @@
     var pk = pickSearch(sidx, qraw, Q, ranked), split = pk.split; Qs = pk.Qs; ranked = pk.ranked;
     ranked.forEach(function (o) { thit.set(o.x, o.th); });
     var all = ranked.map(function (o) { return o.x; });
-    var hits = all.slice(0, 40);
-    // 依課程分組(各組照第一筆出現的順序),每筆不再重複課名
-    var groups = [], gi = {};
-    hits.forEach(function (x) { if (!gi.hasOwnProperty(x.ctitle)) { gi[x.ctitle] = groups.length; groups.push([]); } groups[gi[x.ctitle]].push(x); });
+    // 依課程分組(各組照第一筆出現的順序),每筆不再重複課名。巡檢 12-31 06:47:以前只取全站前 40 筆再分組,後面的課整課不見、課名旁筆數也不對。
+    //   現在每課都算全部命中;先列「全站前 40 筆 ∪ 每課前 3 筆」,其餘用課名下的「再列其餘 N 筆」按鈕補上;按過的課記在 history.state.srchOpen,返回時照樣展開
+    var groups = [], gi = {}, take = new Set(all.slice(0, 40)), open = (history.state && history.state.srchOpen) || [];
+    all.forEach(function (x) { if (!gi.hasOwnProperty(x.ctitle)) { gi[x.ctitle] = groups.length; groups.push([]); } groups[gi[x.ctitle]].push(x); });
+    groups.forEach(function (g) {   // 全站前 40 筆在每課裡一定是開頭幾筆,和「前 3 筆」合起來還是開頭幾筆
+      var n = 0; while (n < g.length && (n < 3 || take.has(g[n]))) n++;
+      g.show = open.indexOf(g[0].ctitle) >= 0 ? g.length : n;
+    });
+    var nShow = groups.reduce(function (t, g) { return t + g.show; }, 0);
     // s 裡 [from, to) 範圍內各詞的命中標成 <mark>(單一詞時就是第一個命中,和原本一樣)
     function marked(s, from, to) {
       var hs = hitsIn(s, Qs, from, to), CM = /[\u0300-\u036f\u20d0-\u20ff]/, out = "", p = from;
@@ -2955,13 +3049,18 @@
       return '<a class="result" href="' + x.href + '"><b>' + title + "</b>" + snip + "</a>";
     }
     // 查「阻尼」時標題不顯示兩層引號(巡檢 12-29 06:47)
-    var head = '<h1>搜尋：' + (/^「[^「」]*」$/.test(raw) ? esc(raw) : "「" + esc(raw) + "」") + '</h1>', cnt = all.length > hits.length ? "共 " + all.length + " 筆，顯示前 " + hits.length + " 筆" : all.length + " 筆結果"
+    var head = '<h1>搜尋：' + (/^「[^「」]*」$/.test(raw) ? esc(raw) : "「" + esc(raw) + "」") + '</h1>', cnt = all.length > nShow ? "共 " + all.length + " 筆，先列 " + nShow + " 筆（各課底下可再列其餘）" : all.length + " 筆結果"
     if (split) {
       var note = [Qs.length > 1 ? "拆成 " + Qs.length + " 個詞，每個詞都有的才列" : "只用「" + Qs[0].raw + "」搜"];
       if (split.ignored.length) note.push("已忽略：" + split.ignored.join("、") + "（太短）");
       cnt += "（" + note.join("；") + "）";
     } else if (pk.short) cnt += "（每個詞至少要 2 個字；已忽略：" + pk.short.join("、") + "）";
-    var body = hits.length ? groups.map(function (g) { return '<h2 class="res-g">' + esc(g[0].ctitle) + '<span class="res-gn">' + g.length + " 筆</span></h2>" + '<div class="results">' + g.map(card).join("") + "</div>"; }).join("") : '<p class="empty">查無結果。</p>';
+    var body = all.length ? groups.map(function (g, i) {
+      return '<section class="res-sec"><h2 class="res-g" id="rg' + i + '">' + esc(g[0].ctitle) + '<span class="res-gn">' + resGn(g) + "</span></h2>" +
+        '<div class="results">' + g.slice(0, g.show).map(card).join("") + "</div>" +
+        (g.show < g.length ? '<button type="button" class="res-more" data-g="' + i + '" aria-describedby="rg' + i + '">再列其餘 ' + (g.length - g.show) + " 筆</button>" : "") + "</section>";
+    }).join("") : '<p class="empty">查無結果。</p>';
+    SR = { groups: groups, card: card, total: all.length };
     // 搜尋中只換內容、不重建結果數那一行:aria-live 區塊要一直在,螢幕閱讀器才會念出新的筆數
     var live = document.getElementById("srch-n"), sh = document.getElementById("srch-h"), sb = document.getElementById("srch-b");
     if (!live || !sh || !sb) {
@@ -2977,6 +3076,7 @@
     if (e.key !== "Enter" || !matchMedia("(max-width:820px)").matches) return;
     e.preventDefault(); search.blur(); setMenu(false); window.scrollTo(0, 0);
   });
+  main.addEventListener("click", function (e) { var m = e.target.closest(".res-more"); if (m) moreResults(m); });
   main.addEventListener("click", function (e) { var r = e.target.closest(".result"); if (r && r.getAttribute("href") === location.hash) { search.value = ""; route(); } });  // 同頁結果不會觸發 hashchange
 
   // 題卡「問 AI」選單:點外面、選了 Claude / ChatGPT、或按 Esc 就收起
@@ -3298,12 +3398,42 @@
     if (location.hash === "#/" || location.hash === "" || location.hash === "#") window.scrollTo(0, 0);   // 已在首頁:不會有 hashchange
     else wantTop = true;
   });
+  // 上一頁/下一頁/重新整理回到原本的捲動位置(巡檢 12-31 06:47:搜尋結果點進去再返回、例題頁換課再返回都回到最頂端)。
+  //   捲動位置跟著那一筆瀏覽紀錄存(history.state.sy);只有 popstate 帶來的換頁、或重新整理才捲回,新搜尋、點連結進的頁照舊從頂端
+  function stateSet(o) {
+    try { var st = history.state && typeof history.state === "object" ? Object.assign({}, history.state) : {}; Object.keys(o).forEach(function (k) { st[k] = o[k]; }); history.replaceState(st, "", location.href); } catch (e) {}
+  }
+  function saveY() { if (!document.documentElement.classList.contains("lb-lock")) stateSet({ sy: Math.round(window.scrollY) }); }
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // 交給 restoreY:瀏覽器自己捲回時頁面還沒畫好,接著又被 render 捲到頂端
+  var saveYT = 0;
+  window.addEventListener("scroll", function () { clearTimeout(saveYT); saveYT = setTimeout(saveY, 200); }, { passive: true });
+  document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest('a[href^="#"]'); if (a) { clearTimeout(saveYT); saveY(); } }, true);   // 點了馬上換頁:等不到 200ms
+  window.addEventListener("pagehide", function () { clearTimeout(saveYT); saveY(); });
+  // 捲回 y:資料還在下載、公式還在排版時頁面高度會變,6 秒內每 120ms 對一次;使用者自己捲(滾輪、觸控、按鍵、點擊)或換到別頁就停
+  var restoreTok = 0;
+  function restoreY() {
+    var y = history.state && history.state.sy, tok = ++restoreTok, t0 = Date.now(), href = location.href;
+    if (y == null || y <= 0) return;
+    function stop() { restoreTok++; ["wheel", "touchstart", "keydown", "mousedown"].forEach(function (k) { window.removeEventListener(k, stop, true); }); }
+    ["wheel", "touchstart", "keydown", "mousedown"].forEach(function (k) { window.addEventListener(k, stop, true); });
+    (function tick() {
+      if (tok !== restoreTok || location.href !== href) return;
+      if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, Math.min(y, document.documentElement.scrollHeight - window.innerHeight));
+      if (Date.now() - t0 < 6000) setTimeout(tick, 120); else stop();
+    })();
+  }
+  var POP = false;
+  window.addEventListener("popstate", function () { POP = true; });
   window.addEventListener("hashchange", function () {
+    var pop = POP; POP = false;
+    if (!pop) restoreTok++;   // 點連結換頁:前一頁還在捲回的就停
     search.value = ""; copyBoxClose(); route();   // 換頁就離開搜尋結果、關手動複製卡
     var top = wantTop; wantTop = false;
     if (top && (location.hash === "#/" || location.hash === "")) window.scrollTo(0, 0);
+    if (pop) restoreY();
   });
   renderNav();
   route();
+  restoreY();   // 重新整理:停在原本的位置
   window.stustAppOK = true;
 })();

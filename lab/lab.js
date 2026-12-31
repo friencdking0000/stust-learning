@@ -364,6 +364,18 @@
     return out;
   }
 
+  // ---------- 答錯時「錯在哪一步」:資料在題目的 q.miss(lab_build 由 _整合/lab/VIBRATION/miss.json 放進來) ----------
+  // num / sim:常見的錯誤數值(差 1% 內就認得出來)→ 說是哪一步錯;mcq:每個錯的選項;tf:選錯時
+  function missWhy(q, given) {
+    var m = q.miss; if (!m || given == null || given === "") return "";
+    if (q.type === "mcq") return (m.opt && m.opt[given]) || "";
+    if (q.type === "tf") return given !== q.a ? m.tf || "" : "";
+    var r = parseAns(given, q.unit); if (r.comma || r.unitBad || isNaN(r.v)) return "";
+    for (var i = 0; i < (m.v || []).length; i++) if (Math.abs(r.v - m.v[i][0]) <= 0.01 * Math.abs(m.v[i][0])) return m.v[i][1];
+    return "";
+  }
+  function isD1() { return document.documentElement.classList.contains("d1"); }
+
   // ---------- 題目卡 ----------
   var TYPE = { num: "計算", mcq: "選擇", tf: "觀念判斷", sim: "動手調" };
   // opts.mode:"practice"(答完立刻解析)、"exam"(只收答案)、"review"(交卷後,opts.given 是作答)
@@ -376,16 +388,19 @@
     card.appendChild(body); card.appendChild(fb);
     var done = false;
 
-    function feedback(ok, givenText, why) {
+    function feedback(ok, givenText, why, gk) {   // gk:選擇／是非選的那個(查「錯在哪一步」)
       fb.className = "vl-fb " + (ok ? "ok" : "bad");
       var right = q.type === "mcq" ? q.options[q.a] : q.type === "tf" ? (q.a ? "對" : "錯") : fmt(q.answer) + " " + q.unit;
-      fb.innerHTML = '<b class="v">' + (ok ? "答對了" : (givenText == null ? "沒有作答" : "不對") + (why ? "（" + esc(why) + "）" : "") + "。正解：" + esc(right)) + "</b>" + md(q.explain, true) +
+      var miss = ok ? "" : missWhy(q, q.type === "mcq" || q.type === "tf" ? gk : givenText);
+      fb.innerHTML = (isD1() && givenText != null ? '<span class="vl-stamp ' + (ok ? "ok" : "ng") + '" aria-hidden="true">' + (ok ? "合格 OK" : "不合格 NG") + "</span>" : "") +
+        '<b class="v">' + (ok ? "答對了" : (givenText == null ? "沒有作答" : "不對") + (why ? "（" + esc(why) + "）" : "") + "。正解：" + esc(right)) + "</b>" +
+        (miss ? '<p class="vl-miss"><b>錯在哪一步：</b>' + esc(miss) + "</p>" : "") + md(q.explain, true) +
         '<span class="vl-src">出處：知識庫「' + esc(q.src.note) + "」" + esc(q.src.ref) + "</span>";
       typeset(fb);
     }
-    function finish(ok, givenText) {
+    function finish(ok, givenText, gk) {
       done = true;
-      if (mode === "practice") { record(q, ok); feedback(ok, givenText); fb.focus({ preventScroll: true }); addRetry(); if (opts.onDone) opts.onDone(); }
+      if (mode === "practice") { record(q, ok); feedback(ok, givenText, "", gk); fb.focus({ preventScroll: true }); addRetry(); if (opts.onDone) opts.onDone(); }
     }
     function addRetry() {
       var b = h("button", { type: "button", class: "vl-btn ghost vl-retry" }, "再做一次");
@@ -443,14 +458,14 @@
         else if (k === given) b.classList.add("bad");
       });
     }
-    if (mode === "review") { var gv = opts.given; paint(gv); feedback(gv === q.a, gv == null ? null : ""); return card; }
+    if (mode === "review") { var gv = opts.given; paint(gv); feedback(gv === q.a, gv == null ? null : "", "", gv); return card; }
     if (mode === "exam" && opts.sheet[q.id] !== undefined) btns.forEach(function (b, j) { if (keys[j] === opts.sheet[q.id]) { b.classList.add("sel"); b.setAttribute("aria-pressed", "true"); } });
     btns.forEach(function (b, j) {
       b.onclick = function () {
         var k = keys[j];
         if (mode === "exam") { btns.forEach(function (x) { x.classList.remove("sel"); x.setAttribute("aria-pressed", "false"); }); b.classList.add("sel"); b.setAttribute("aria-pressed", "true"); opts.sheet[q.id] = k; opts.onChange(); return; }
         if (done) return;
-        paint(k); finish(k === q.a, "");
+        paint(k); finish(k === q.a, "", k);
       };
     });
     return card;
@@ -790,9 +805,15 @@
     update(function (s) { s.last = { href: "#/ch/" + c.ch + "/l/" + n, title: "第 " + c.ch + " 週第 " + n + " 課 " + l.title }; });
     var qs = c.questions.filter(function (q) { return q.lesson === n; });
     var more = function (k, title) { return l.sec[k] ? '<details class="vl-more"><summary>' + title + '</summary><div class="vl-md">' + md(l.sec[k]) + "</div></details>" : ""; };
-    var html = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["第 " + n + " 課"]]) + '<h1 class="vl-h1">' + n + ". " + esc(l.title) + "</h1>" +
+    var d1 = isD1(), z2 = function (x) { return (x < 10 ? "0" : "") + x; };
+    var html = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["第 " + n + " 課"]]) +
+      // D1 章首:大章號(週)+圖號;對應課程章節連回課程網站
+      (d1 ? '<div class="vl-open"><span class="vl-chno" aria-hidden="true">' + z2(c.ch) + '</span><p class="d1-lbl">W' + z2(c.ch) + " · " + c.ch + "-" + n + (c.static ? ' — 對應課程：<a href="' + esc(c.static) + '">' + esc(c.staticTitle || "振動課") + "</a>" : "") + "</p></div>" : "") +
+      '<h1 class="vl-h1">' + n + ". " + esc(l.title) + "</h1>" +
       (l.goal ? '<div class="vl-card vl-md"><b>學完這課你會</b>' + md(l.goal) + "</div>" : "") +
-      '<nav class="vl-steps" aria-label="本課段落">' + SECS.filter(function (s) { return s[0] !== "qs" || qs.length; }).map(function (s, j) { return '<a href="#' + s[0] + '" data-jump="' + s[0] + '">' + (j + 1) + " " + s[1] + "</a>"; }).join("") + "</nav>";
+      (d1 ? '<div class="vl-op"><p class="vl-op-h d1-lbl"><span>工序卡</span><span>' + c.week + " · 第 " + n + " / " + c.lessons.length + " 課</span></p>" : "") +
+      '<nav class="vl-steps" aria-label="本課段落">' + SECS.filter(function (s) { return s[0] !== "qs" || qs.length; }).map(function (s, j) { return '<a href="#' + s[0] + '" data-jump="' + s[0] + '">' + (d1 ? '<span class="opn">OP' + (j + 1) + "0</span> " : (j + 1) + " ") + s[1] + "</a>"; }).join("") + "</nav>" +
+      (d1 && qs.length ? '<div class="vl-opq" id="vl-opq"></div></div>' : d1 ? "</div>" : "");
     var j = 0;
     SECS.forEach(function (s) {
       if (s[0] === "qs" && !qs.length) return;
@@ -800,7 +821,7 @@
       var inner = s[2] ? md(l.sec[s[2]]) : "";
       if (s[0] === "s4") inner += more("5", "符號與單位") + more("6", "逐步推導") + more("8", "計算範例");
       if (s[0] === "s11") inner += more("7", "成立條件與限制");
-      html += '<section class="vl-card vl-sec" id="' + s[0] + '"><h2><span class="sn">' + j + "</span>" + s[1] + '</h2><div class="vl-md">' + inner + "</div></section>";
+      html += '<section class="vl-card vl-sec" id="' + s[0] + '"><h2><span class="sn">' + (d1 ? "OP" + j + "0" : j) + "</span>" + s[1] + '</h2><div class="vl-md">' + inner + "</div></section>";
     });
     html += more("14", "參考資料（知識庫筆記「" + esc(l.noteName) + "」第 14 節）");
     var next = c.lessons.filter(function (x) { return x.n === n + 1; })[0];
@@ -809,7 +830,18 @@
     main.innerHTML = html;
     main.querySelector("#sim .vl-md").appendChild(simFor(l.sim || { kind: "sine", mode: "basic" }));
     var qbox = main.querySelector("#qs .vl-md");
-    if (qbox) qs.forEach(function (q, k) { qbox.appendChild(qCard(q, k, { mode: "practice" })); });
+    // D1 工序卡底下:本節小題每題的紀錄(OK / NG / 還沒做,讀作答紀錄 S.q)和進度條;答完一題就更新
+    function opq() {
+      var el = document.getElementById("vl-opq"); if (!el) return;
+      var did = qs.filter(function (q) { return S.q[q.id]; }), ok = did.filter(function (q) { return S.q[q.id].ok; }).length;
+      el.innerHTML = '<p class="vl-opq-t"><span>本節小題（照最後一次作答）</span><b class="mono">' + did.length + " / " + qs.length + " 題　答對 " + ok + "</b></p>" +
+        '<div class="vl-opbar" role="progressbar" aria-label="本節小題做過的題數" aria-valuemin="0" aria-valuemax="' + qs.length + '" aria-valuenow="' + did.length + '"><i style="width:' + Math.round(did.length / qs.length * 100) + '%"></i></div>' +
+        '<ol class="vl-opql">' + qs.map(function (q, k) { var r = S.q[q.id]; return '<li><a href="#q-' + esc(q.id) + '" class="' + (r ? (r.ok ? "ok" : "ng") : "") + '"><span class="mono">' + (k + 1) + "</span>" + (r ? (r.ok ? "OK" : "NG") : "—") + "</a></li>"; }).join("") + "</ol>";
+    }
+    if (qbox) qs.forEach(function (q, k) { qbox.appendChild(qCard(q, k, { mode: "practice", onDone: opq })); });
+    opq();
+    var oq = document.getElementById("vl-opq");
+    if (oq) oq.addEventListener("click", function (e) { var a = e.target.closest("a[href^='#q-']"); if (!a) return; e.preventDefault(); var t = document.getElementById(a.getAttribute("href").slice(1)); if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); if (!t.hasAttribute("tabindex")) t.setAttribute("tabindex", "-1"); t.focus({ preventScroll: true }); /* 焦點放題卡本身,不放輸入框:手機才不會彈鍵盤 */ } });
     main.querySelectorAll("[data-jump]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); var t = document.getElementById(a.dataset.jump); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
     document.getElementById("vl-finish").onclick = function () { update(function (s) { s.lessons[c.ch + "-" + n] = 1; }); location.hash = next ? "#/ch/" + c.ch + "/l/" + (n + 1) : "#/ch/" + c.ch + "/quiz"; };
     typeset(main);
@@ -950,6 +982,7 @@
       hs = "";                                         // 但畫面還是空的(例:帶著 #vl-main 重新整理)→ 照樣畫首頁
     }
     var seq = ++routeSeq, cur = function () { return seq === routeSeq; };
+    document.documentElement.classList.toggle("d1", hs === "#/ch/5/l/1");   // D1 工程製圖第一步只套這一課(其他頁不變)
     var p = hs.slice(2).split("/").filter(Boolean);
     window.scrollTo(0, 0);
     if (!p.length) { pageHome(); return done(); }
