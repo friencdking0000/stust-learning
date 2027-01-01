@@ -1260,3 +1260,14 @@ html.d1 .markdown-body table{border-radius:0}
 html.d1 .cnav:hover,html.d1 .cnav.active,html.d1 #menu-btn,html.d1 #search-btn,html.d1 .side-top #tutor-btn{color:var(--side-text)}
 /* D1 手機公式框:左右 padding 8px、式子 15px,讓式子回到不用橫滑 */
 @media (max-width:640px){ html.d1 .formula{padding-left:8px;padding-right:8px} html.d1 .formula .feq{font-size:15px} }
+/* D1:逗號串起來的多式切成幾段,排不下就換行(手機不用橫滑) */
+html.d1 .formula .feq.multi{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:0;row-gap:0}
+/* 段與段的間距照原式(用 column-gap,換行時行尾不多留):\quad 1em、\qquad 2em、\  約 .28em(之前一律 1.2em,桌機 8.3 因此擠到第二行) */
+html.d1 .formula .feq.multi.gq{column-gap:1em}
+html.d1 .formula .feq.multi.gqq{column-gap:2em}
+html.d1 .formula .feq.multi.gs{column-gap:.28em}
+html.d1 .formula .feq.multi .fpart{max-width:100%;min-width:0}
+html.d1 .formula .feq.multi mjx-container[display="true"]{margin:.35em 0}
+
+/* 手機公式速查:外框左右 padding 跟章節頁的公式框一樣縮到 8px,公式可用寬多 16px */
+@media (max-width:640px){ html.d1 .cheat{padding-left:8px;padding-right:8px} html.d1 .cheat>summary{margin-left:-8px;margin-right:-8px;padding-left:8px;padding-right:8px} }

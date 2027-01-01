@@ -776,13 +776,13 @@
       '<div style="margin-top:8px"><button type="button" class="vl-btn ghost" id="vl-reset">清除我的作答紀錄</button></div></div>';
     main.innerHTML = html;
     // 清除時間:時鐘往回調也比上次大,清掉的不會因合併跑回來
-    document.getElementById("vl-reset").onclick = function () { if (confirm("確定清除這台裝置上的所有作答紀錄？")) { update(function (s) { var b = blank(); b.clr = Math.max(Date.now(), (s.clr || 0) + 1); return b; }); pageHome(); } };
+    document.getElementById("vl-reset").onclick = function () { if (confirm("確定清除這台裝置上的所有作答紀錄？")) { update(function (s) { var b = blank(); b.clr = Math.max(Date.now(), (s.clr || 0) + 1); return b; }); examClearAll(); pageHome(); } };
   }
 
   function pageChapter(c) {
     document.title = "第 " + c.ch + " 週 " + c.title + " · 振動互動學習站";
     var done = c.lessons.filter(function (l) { return lessonDone(c.ch, l.n); }).length;
-    var lastExam = S.exams.filter(function (e) { return e.ch === c.ch; }).slice(-1)[0];
+    var lastExam = S.exams.filter(function (e) { return e.ch === c.ch; }).slice(-1)[0], draft = examPeek(c);
     main.innerHTML = crumb([["首頁", "#/"], [c.week]]) + '<h1 class="vl-h1">' + esc(c.week + "：" + c.title) + "</h1>" +
       '<div class="vl-sub vl-md">' + md(c.goal, true) + "</div>" +
       '<div class="vl-muted">完成 ' + done + " / " + c.lessons.length + ' 課</div><div class="vl-bar-prog"><i style="width:' + Math.round(done / c.lessons.length * 100) + '%"></i></div>' +
@@ -792,7 +792,8 @@
           "<small>" + (lessonDone(c.ch, l.n) ? "已完成・" : "") + "現象 → 看圖 → 動手調 → 白話 → 公式 → 常見錯誤" + (nq ? "・本節 " + nq + " 題" : "") + "</small></span></a></li>";
       }).join("") + "</ol></div>" +
       '<div class="vl-modes"><a class="vl-mode" href="#/ch/' + c.ch + '/quiz"><b>小測驗（' + c.questions.length + ' 題）</b><span>一題一題做，答完立刻看解析；錯的進錯題本。</span></a>' +
-      '<a class="vl-mode" href="#/ch/' + c.ch + '/exam"><b>章末測驗</b><span>全部做完再交卷，交卷後才看分數和解析。' + (lastExam ? "上次 " + lastExam.score + " / " + lastExam.total + " 分。" : "") + "</span></a></div>" +
+      '<a class="vl-mode" href="#/ch/' + c.ch + '/exam"><b>章末測驗</b><span>全部做完再交卷，交卷後才看分數和解析。' + (lastExam ? "上次 " + lastExam.score + " / " + lastExam.total + " 分。" : "") + "</span>" +
+        (draft ? '<span class="vl-draft">還有沒交卷的作答 ' + draft.n + "/" + c.questions.length + "，" + examDay(draft.at + EXAM_TTL) + " 前有效</span>" : "") + "</a></div>" +
       (c.static ? '<p class="vl-muted" style="margin-top:14px">課程網站對照：<a href="' + esc(c.static) + '">' + esc(c.staticTitle || "振動課") + "</a>（講義、例題與完整筆記）</p>" : "");
     typeset(main);
   }
@@ -857,7 +858,9 @@
     typeset(main);
   }
 
-  // 章末測驗的題序和答案暫存在 sessionStorage(同一個分頁有效):點麵包屑離開再按上一頁,作答還在;交卷後清掉
+  // 章末測驗的題序和答案暫存在 localStorage(關掉分頁、從 LINE 重開也還在),存 7 天;交卷或「重新開始」清掉。
+  // 存的內容:{ids 題序, fp 題庫指紋, sheet 作答, at 存檔時間, tab 哪個分頁存的, n 已作答題數}
+  var EXAM_TAB = Math.random().toString(36).slice(2) + Date.now().toString(36), EXAM_TTL = 7 * 864e5, EX = null;
   function examKey(c) { return "stust_lab_exam_ch" + c.ch; }
   // 題目內容指紋:題庫改版(題號不變、選項順序或正解改了)時暫存的答案不能沿用
   function examFp(c) {
@@ -865,36 +868,127 @@
     for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
     return h.toString(36) + "." + s.length;
   }
+  function examRaw(c) { try { return JSON.parse(localStorage.getItem(examKey(c)) || "null"); } catch (e) { return null; } }
+  // 檢查一份暫存能不能用在現在的題庫:回傳 {order, sheet, at, n} 或 {expired} / {changed}(不動存檔)
+  function examCheck(c, o) {
+    if (!o) return null;
+    if (!(o.at > 0) || Date.now() - o.at > EXAM_TTL) return { expired: true };
+    var byId = {}, order;
+    c.questions.forEach(function (q) { byId[q.id] = q; });
+    if (!o.ids || o.ids.length !== c.questions.length || o.fp !== examFp(c)) return { changed: true };
+    order = o.ids.map(function (id) { return byId[id]; });
+    if (order.some(function (q) { return !q; })) return { changed: true };
+    var sheet = o.sheet || {};
+    return { order: order, sheet: sheet, at: o.at, n: order.filter(function (q) { return answered(sheet[q.id]); }).length };
+  }
+  // 週頁用:只看、不刪
+  function examPeek(c) { var k = examCheck(c, examRaw(c)); return k && k.order && k.n ? k : null; }
   function examLoad(c) {
     try {
-      var o = JSON.parse(sessionStorage.getItem(examKey(c)) || "null"), byId = {};
-      if (!o || !o.ids || o.ids.length !== c.questions.length || o.fp !== examFp(c)) return null;   // 題庫改過了:重新開始
-      c.questions.forEach(function (q) { byId[q.id] = q; });
-      var order = o.ids.map(function (id) { return byId[id]; });
-      if (order.some(function (q) { return !q; })) return null;             // 題目改過了:重新開始
-      return { order: order, sheet: o.sheet || {} };
+      var o = examRaw(c);
+      if (!o) { o = JSON.parse(sessionStorage.getItem(examKey(c)) || "null"); if (o) o.at = Date.now(); }   // 改版前存在 sessionStorage 的草稿
+      var k = examCheck(c, o);
+      if (k && (k.expired || k.changed)) { try { localStorage.removeItem(examKey(c)); sessionStorage.removeItem(examKey(c)); } catch (e) { /* 不能存 */ } }   // 過期、題目改過:用不到了,清掉
+      return k;
     } catch (e) { return null; }
   }
-  function examSave(c, order, sheet) {
-    try { sessionStorage.setItem(examKey(c), JSON.stringify({ ids: order.map(function (q) { return q.id; }), fp: examFp(c), sheet: sheet })); } catch (e) { /* 無痕模式:只是不暫存 */ }
+  // 這份暫存是不是這個分頁的:自己存的,或自己恢復過、之後沒被別的分頁換掉的
+  function examMine(o, st) { return !!o && (o.tab === EXAM_TAB || (st.seen > 0 && o.at === st.seen)); }
+  function examRec(c, order, sheet, n, at) { return JSON.stringify({ ids: order.map(function (q) { return q.id; }), fp: examFp(c), sheet: sheet, at: at, tab: EXAM_TAB, n: n }); }
+  // 回傳 "ok" | "ask"(暫存是別的分頁有作答的那份:先不蓋,讓同學選)| "fail"(不能存:無痕模式、空間滿了)
+  function examSave(c, order, sheet, n, st) {
+    try {
+      var cur = examRaw(c), at = Date.now();
+      if (cur && !examMine(cur, st) && cur.n > 0) {   // 別人的作答還在:這邊的先只存在本分頁,兩份都留著
+        if (n) sessionStorage.setItem(examKey(c) + "_mine", examRec(c, order, sheet, n, at));
+        return "ask";
+      }
+      if (!n) { if (cur) localStorage.removeItem(examKey(c)); return "ok"; }   // 答了又全清掉:刪自己的(別人有作答的上面已經擋掉)
+      localStorage.setItem(examKey(c), examRec(c, order, sheet, n, at));
+      st.seen = at;
+      return "ok";
+    } catch (e) { return "fail"; }
   }
-  function examClear(c) { try { sessionStorage.removeItem(examKey(c)); } catch (e) { /* 同上 */ } }
+  // 交卷、再考一次、重新開始:只刪自己的那份,別的分頁存的留著
+  function examDrop(c, st) {
+    try { if (examMine(examRaw(c), st)) localStorage.removeItem(examKey(c)); } catch (e) { /* 不能存:本來就沒暫存 */ }
+    try { sessionStorage.removeItem(examKey(c)); sessionStorage.removeItem(examKey(c) + "_mine"); } catch (e) { /* 同上 */ }
+  }
+  // 「清除我的作答紀錄」:各週的草稿都刪(共用電腦時下一個人看不到)
+  function examClearAll() {
+    [function () { return localStorage; }, function () { return sessionStorage; }].forEach(function (get) {
+      try { var st = get(); Object.keys(st).forEach(function (k) { if (k.indexOf("stust_lab_exam_") === 0) st.removeItem(k); }); } catch (e) { /* 不能存 */ }
+    });
+  }
+  function canStore() { try { localStorage.setItem("stust_lab_probe", "1"); localStorage.removeItem("stust_lab_probe"); return true; } catch (e) { return false; } }
+  function examWhen(t) { var d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate() + " " + d.getHours() + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function examDay(t) { var d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate(); }
+  var EXAM_FAIL = "存不進去：這個瀏覽器現在不能存檔（無痕模式或空間已滿），這次的作答不會暫存，關掉分頁就會不見。";
+  // 提示放在固定在上面的「已作答」列裡,捲到哪都看得到
+  function examNote(txt) { var el = document.getElementById("vl-exnote"); if (!el) return; if (el.textContent !== txt) el.textContent = txt; el.hidden = !txt; }
+  // 別的分頁存了同一週有作答的草稿、這邊也有作答:不直接蓋,讓同學選接續哪一份
+  function examAsk(st) {
+    var el = document.getElementById("vl-exask"), cur = examRaw(st.c);
+    if (!el) return;
+    if (!cur || examMine(cur, st) || !(cur.n > 0)) { st.ask = false; el.hidden = true; return; }
+    st.ask = true;
+    var t = el.querySelector("p"), txt = "另一個分頁（或之前）存了 " + cur.n + " 題還沒交卷的作答（" + examWhen(cur.at) + "），這個分頁有 " + st.n() + " 題。要接續哪一份？選之前兩份都留著。";
+    if (t.textContent !== txt) t.textContent = txt;
+    el.querySelector("[data-a=theirs]").textContent = "接續那 " + cur.n + " 題";
+    el.hidden = false;
+  }
+  window.addEventListener("storage", function (e) {
+    if (!EX || !e.key || e.key !== examKey(EX.c) || !document.getElementById("vl-exask")) return;
+    var o; try { o = JSON.parse(e.newValue || "null"); } catch (x) { o = null; }
+    if (!EX.n()) { if (EX.ask) examAsk(EX); return; }
+    if (!o) { EX.save(); return; }   // 別的分頁交卷刪掉了:這邊的作答存回去
+    if (!examMine(o, EX) && o.n > 0) examAsk(EX);
+  });
 
   function pageExam(c) {
     document.title = "章末測驗 · 第 " + c.ch + " 週 · 振動互動學習站";
-    var kept = examLoad(c);
-    if (kept && !kept.order.some(function (q) { return answered(kept.sheet[q.id]); })) kept = null;   // 一題都沒答:當成新的一次(不說「已恢復」)
+    var kept = examLoad(c), expired = !!(kept && kept.expired), changed = !!(kept && kept.changed), store = canStore(), mine = null;
+    if (kept && !kept.order) kept = null;
+    // 這個分頁上次還沒選「接續哪一份」就重新整理:先拿回這邊的作答,下面會再問一次
+    try { mine = examCheck(c, JSON.parse(sessionStorage.getItem(examKey(c) + "_mine") || "null")); } catch (e) { mine = null; }
+    if (mine && mine.order && mine.n) { kept = mine; kept.own = true; }
+    if (kept && !kept.n) kept = null;   // 一題都沒答:當成新的一次(不說「已恢復」)
     var resumed = !!kept, order = kept ? kept.order : shuffle(c.questions), sheet = kept ? kept.sheet : {};
+    var saveTxt = !store ? "這次的作答不會暫存（這個瀏覽器現在不能存檔），關掉分頁就會不見，請一次做完再交卷。" : "作答會暫存在這台裝置，關掉分頁再打開還在（保留 7 天）。";
     main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["章末測驗"]]) + '<h1 class="vl-h1">章末測驗：' + esc(c.title) + "</h1>" +
-      (resumed ? '<div class="vl-resumed" style="margin:0 0 14px"><p class="vl-sub" role="status" style="margin:0 0 8px">已恢復上次還沒交卷的作答（題目順序和答案都照上次）。</p>' +
+      (resumed ? '<div class="vl-resumed" style="margin:0 0 14px"><p class="vl-sub" role="status" style="margin:0 0 8px">已恢復 ' + examWhen(kept.at) + ' 存的、還沒交卷的作答（題目順序和答案都照上次；沒交卷的作答保留 7 天）。</p>' +
         '<button type="button" class="vl-btn ghost" id="vl-restart">重新開始</button></div>'
-        : '<p class="vl-sub">題目順序每次重排。全部做完按「交卷」才會看到分數和解析，中途不提示對錯。</p>') +
-      '<div class="vl-examhead"><span id="vl-prog" aria-live="polite"></span><button type="button" class="vl-btn" id="vl-submit">交卷</button></div><div id="vl-qs"></div>';
+        : '<p class="vl-sub">題目順序每次重排。全部做完按「交卷」才會看到分數和解析，中途不提示對錯。' + (expired ? "上次沒交卷的作答已超過 7 天，已清掉。" : changed ? "題目改過，上次的作答不能沿用，已清掉。" : "") + '<span id="vl-exsave">' + saveTxt + "</span></p>") +
+      '<div class="vl-examhead"><span id="vl-prog" aria-live="polite"></span><button type="button" class="vl-btn" id="vl-submit">交卷</button>' +
+      '<p class="vl-exnote" id="vl-exnote" role="status" hidden></p>' +
+      '<div class="vl-exask" id="vl-exask" role="group" aria-label="選擇要接續的作答" hidden><p role="status"></p><div class="vl-row"><button type="button" class="vl-btn" data-a="theirs"></button><button type="button" class="vl-btn ghost" data-a="mine">用這邊的作答</button></div></div>' +
+      '</div><div id="vl-qs"></div>';
     var box = document.getElementById("vl-qs"), prog = document.getElementById("vl-prog"), rs = document.getElementById("vl-restart");
-    if (rs) rs.onclick = function () { if (confirm("清掉這次還沒交卷的作答，重新開始？")) { examClear(c); pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true }); } };   // 原來的按鈕已經不在,焦點別掉到 body
-    function upd() { var n = order.filter(function (q) { return answered(sheet[q.id]); }).length; prog.textContent = "已作答 " + n + " / " + order.length; examSave(c, order, sheet); }
-    order.forEach(function (q, i) { box.appendChild(qCard(q, i, { mode: "exam", sheet: sheet, onChange: upd })); });
-    upd();
+    function nDone() { return order.filter(function (q) { return answered(sheet[q.id]); }).length; }
+    var st = EX = { c: c, n: nDone, seen: kept && !kept.own ? kept.at : 0, ask: false, save: function () { upd(); } };
+    if (rs) rs.onclick = function () { if (confirm("清掉這次還沒交卷的作答，重新開始？")) { examDrop(c, st); pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true }); } };   // 原來的按鈕已經不在,焦點別掉到 body
+    function failed() { examNote(EXAM_FAIL); var sv = document.getElementById("vl-exsave"); if (sv) sv.textContent = "這次的作答不會暫存（這個瀏覽器現在不能存檔），關掉分頁就會不見，請一次做完再交卷。"; }
+    function upd(first) {
+      var n = nDone(); prog.textContent = "已作答 " + n + " / " + order.length;
+      if (first) return;   // 剛打開:還沒改任何答案,不寫暫存(不蓋掉別的分頁)
+      var r = examSave(c, order, sheet, n, st);
+      if (r === "fail") failed(); else if (r === "ask" || st.ask) examAsk(st);   // ok 時 examAsk 會把選擇框收起來
+    }
+    document.getElementById("vl-exask").onclick = function (e) {
+      var b = e.target.closest("button[data-a]"); if (!b) return;
+      if (b.dataset.a === "theirs") {   // 接續那一份:這邊的作答丟掉,重畫成那份
+        try { sessionStorage.removeItem(examKey(c) + "_mine"); } catch (x) { /* 不能存 */ }
+        EX = null; pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true });
+        return;
+      }
+      st.ask = false; document.getElementById("vl-exask").hidden = true;   // 用這邊的:寫進暫存,別的分頁會收到提醒
+      try { localStorage.setItem(examKey(c), examRec(c, order, sheet, nDone(), st.seen = Date.now())); sessionStorage.removeItem(examKey(c) + "_mine"); } catch (x) { failed(); }
+      document.getElementById("vl-submit").focus();   // 按的鈕收起來了,焦點放交卷鈕
+    };
+    if (!store) failed();
+    if (kept && kept.own) setTimeout(function () { examAsk(st); if (!st.ask) upd(); }, 0);
+    order.forEach(function (q, i) { box.appendChild(qCard(q, i, { mode: "exam", sheet: sheet, onChange: function () { upd(); } })); });
+    upd(true);
     document.getElementById("vl-submit").onclick = function () {
       var left = order.filter(function (q) { return !answered(sheet[q.id]); }).length, fmtBad = [];
       // 寫法有問題的(單位、逗號、不是數字)交卷前再提醒一次:直接按交卷時,離開輸入框的提醒來不及看
@@ -910,7 +1004,7 @@
         return { q: q, g: g, ok: ok };
       });
       var score = res.filter(function (r) { return r.ok; }).length;
-      examClear(c);
+      examDrop(c, st); EX = null;
       update(function (s) { s.exams.push({ ch: c.ch, score: score, total: order.length, at: Date.now() }); });
       main.innerHTML = crumb([["首頁", "#/"], [c.week, "#/ch/" + c.ch], ["章末測驗結果"]]) + '<h1 class="vl-h1">章末測驗結果</h1>' +
         '<div class="vl-card"><div class="vl-score">' + score + " / " + order.length + "</div>" +
@@ -920,7 +1014,7 @@
       var b2 = document.getElementById("vl-qs");
       res.forEach(function (r, i) { b2.appendChild(qCard(r.q, i, { mode: "review", given: r.g === "" ? undefined : r.g })); });
       main.querySelectorAll("[data-jump]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); document.getElementById(a.dataset.jump).scrollIntoView({ behavior: "smooth", block: "start" }); }; });
-      document.getElementById("vl-again").onclick = function () { examClear(c); pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true }); };
+      document.getElementById("vl-again").onclick = function () { examDrop(c, st); pageExam(c); window.scrollTo(0, 0); main.focus({ preventScroll: true }); };
       window.scrollTo(0, 0);
       typeset(main);
     };

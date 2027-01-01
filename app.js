@@ -765,15 +765,43 @@
     var u = e && e.getAttribute && e.getAttribute("data-mml-node") === "mi" && e.querySelectorAll("use").length === 1 && e.querySelector("use"), c = u && parseInt(u.getAttribute("data-c"), 16);
     return !!c && ((c >= 0x1D434 && c <= 0x1D44D) || (c >= 0x41 && c <= 0x5A));
   }
+  function capSide(g, dir) {   // 往左/右找相鄰的字:跳過 \! 這種 mspace;鄰居是 A_r 這種 msub 就看它的主體(M\!A_r 是一個符號)
+    var e = g[dir];
+    while (e && e.getAttribute && (e.getAttribute("data-mml-node") === "mspace" || (e.getAttribute("data-mml-node") === "mstyle" && !e.querySelector("use")))) e = e[dir];   // \! 排出來是空的 mstyle
+    if (e && e.getAttribute && /^(msub|msup|msubsup)$/.test(e.getAttribute("data-mml-node") || "")) e = e.firstElementChild;
+    return capNb(e);
+  }
+  var SYM_OFF = { VIBRATION: { 13: 1 } };   // 這些章的 M/K/C 不是質量/剛性/阻尼,不上色也不顯示圖例
+  function symOff(c, s) { return !!(SYM_OFF[c.id] && s && SYM_OFF[c.id][s.step]); }
+  // 「a=…,\quad b=…」這種頂層用逗號串起來的多式,切成幾段(手機排不下時換行);括號、\begin…\end 裡面不切
+  function texParts(t) {
+    var out = [], d = 0, env = 0, st = 0, re = /\\(begin|end|left|right)\b|[{}]|,\s*(\\quad|\\qquad|\\ )\s*/g, m;
+    while ((m = re.exec(t))) {
+      if (m[1] === "begin" || m[1] === "left") env++; else if (m[1] === "end" || m[1] === "right") env--;
+      else if (m[0] === "{") d++; else if (m[0] === "}") d--;
+      else if (m[2] && !d && !env) { out.push({ t: t.slice(st, m.index) + ",", sep: m[2] }); st = m.index + m[0].length; }
+    }
+    out.push({ t: t.slice(st), sep: "" });
+    return out.filter(function (x) { return x.t.replace(/[\s,]/g, ""); });
+  }
   function symColor(root) {
     if (!root || !document.documentElement.classList.contains("d1")) return;
     [].forEach.call(root.querySelectorAll('mjx-container g[data-mml-node="mi"]'), function (g) {
       var u = g.querySelector("use"), k = u && SYMC[u.getAttribute("data-c")];
       if (!k || g.querySelectorAll("use").length !== 1) return;
-      var p = g.parentNode;   // 下標裡的 M、K(像 ω_K)不上色
-      if (p && p.getAttribute && /^(msub|msup|msubsup)$/.test(p.getAttribute("data-mml-node") || "") && p.firstElementChild !== g) return;
-      if (capNb(g.previousElementSibling) || capNb(g.nextElementSibling)) return;   // CF(峰值因子)這種大寫縮寫不是阻尼 C
-      if (k === "f") { var n = g.nextElementSibling; if (!n || n.getAttribute("data-mml-node") !== "mo" || !(n.querySelector('use[data-c="28"]'))) return; }
+      if (g.closest("[data-nosym]")) return;   // 這一章的 M、K、C 是別的意思(第 13 章峰度 K、電容 C…)
+      for (var e = g; e.parentNode && e.parentNode !== root && e.parentNode.getAttribute; e = e.parentNode) {   // 下標、上標裡(像 ω_K、M_{C1})不上色:往上逐層看
+        if (/^(msub|msup|msubsup)$/.test(e.parentNode.getAttribute("data-mml-node") || "") && e.parentNode.firstElementChild !== e) return;
+        if (e.parentNode.tagName === "mjx-container" || e.parentNode.tagName === "MJX-CONTAINER") break;
+      }
+      var inFrac = g.parentNode && g.parentNode.getAttribute && g.parentNode.getAttribute("data-mml-node") === "mfrac";   // C/C_c、K/M:分子分母不是「相鄰的字」
+      if (!inFrac && (capSide(g, "previousElementSibling") || capSide(g, "nextElementSibling"))) return;   // CF(峰值因子)、M\!A_r 這種大寫縮寫不是質量/阻尼
+      if (k === "f") {   // 只有外力 f(t) 上色;f(\theta)、f(0) 這種一般函數不上色
+        var n = g.nextElementSibling, a = n && n.nextElementSibling, b = a && a.nextElementSibling;
+        if (!n || n.getAttribute("data-mml-node") !== "mo" || !n.querySelector('use[data-c="28"]')) return;
+        if (!a || a.getAttribute("data-mml-node") !== "mi" || a.querySelectorAll("use").length !== 1 || !a.querySelector('use[data-c="1D461"]')) return;
+        if (!b || b.getAttribute("data-mml-node") !== "mo" || !b.querySelector('use[data-c="29"], use[data-c="2212"]')) return;   // f(t)、卷積的 f(t−τ)
+      }
       g.setAttribute("data-sym", k);
     });
   }
@@ -929,7 +957,7 @@
       h += lazyDetails("cheat", sumChev() + "公式速查（" + nF + " 式，附符號說明）", function () {
         return c.steps.map(function (s) {
           if (!s.formulas || !s.formulas.length) return "";
-          return '<div class="fgroup"><div class="fg-t">第 ' + s.step + " 章 · " + esc(s.title) + "</div>" + s.formulas.map(function (f) { return formulaHtml(f); }).join("") + "</div>";
+          return '<div class="fgroup"' + (symOff(c, s) ? " data-nosym" : "") + '><div class="fg-t">第 ' + s.step + " 章 · " + esc(s.title) + "</div>" + s.formulas.map(function (f) { return formulaHtml(f, "", isD1(location.hash)); }).join("") + "</div>";
         }).join("");
       });
       var nSym = {};
@@ -979,9 +1007,9 @@
   // 最後一行不要只剩一兩個字(桌機 u10 O3 的「例。」):結尾 4 個純文字字元包成不斷行。結尾是標籤、實體或公式(\ $)就不動
   function keepTail(h) { var m = /[^<>&;\s\\$]{4}$/.exec(h); return m ? h.slice(0, m.index) + '<span class="nobr">' + m[0] + "</span>" : h; }
   // 公式 + 白話 + 符號說明表
-  function formulaHtml(f, no) {   // no:D1 章節頁的式號「(2.1)」(公式速查、單元頁不傳)
-    var hv = f.vars && f.vars.length;
-    var h = '<div class="formula' + (hv ? " has-vars" : "") + '"><span class="flabel">' + (no ? "<span>" + esc(f.label) + '</span><span class="fno">式 ' + esc(no) + "</span>" : esc(f.label)) + '</span><span class="feq">\\[' + esc(f.tex) + '\\]</span>';  // esc:TeX 裡的 < 會被當成 HTML 標籤
+  function formulaHtml(f, no, split) {   // no:D1 章節頁的式號「(2.1)」(公式速查、單元頁不傳);split:D1 頁把逗號串起來的多式切段,手機可換行
+    var hv = f.vars && f.vars.length, parts = split ? texParts(f.tex || "") : [];
+    var h = '<div class="formula' + (hv ? " has-vars" : "") + '"><span class="flabel">' + (no ? "<span>" + esc(f.label) + '</span><span class="fno">式 ' + esc(no) + "</span>" : esc(f.label)) + '</span>' + (parts.length > 1 ? '<span class="feq multi ' + (parts[0].sep === "\\quad" ? "gq" : parts[0].sep === "\\qquad" ? "gqq" : "gs") + '">' + parts.map(function (p) { return '<span class="fpart">\\[' + esc(p.t) + "\\]</span>"; }).join("") + "</span>" : '<span class="feq">\\[' + esc(f.tex) + '\\]</span>');  // esc:TeX 裡的 < 會被當成 HTML 標籤
     if (f.plain) h += '<div class="fplain">' + inl(f.plain) + "</div>";
     if (f.vars && f.vars.length) h += '<table class="fvars"><tbody>' + f.vars.map(function (v) {
       return '<tr><td class="fs">\\(' + esc(v.s) + '\\)</td><td class="fname">' + inl(v.name || "") +
@@ -1165,8 +1193,8 @@
     h += hasUnit(c, s.step) ? '<div class="ucta"><a class="btn" href="' + unitHref(c, s.step) + '">打開完整單元頁</a><span>這一章的目標、講課、練習、小考和閱讀，一頁讀完</span></div>' : "";
     if (s.formulas && s.formulas.length) {
       h += '<div class="formulas"><div class="ft">重點公式（表格是每個符號的意思）</div>' +
-        '<p class="d1-legend" aria-hidden="true">符號顏色：<span class="lm"><i>M</i>質量</span><span class="lk"><i>K</i>剛性</span><span class="lc"><i>C</i>阻尼</span><span class="lf"><i>f</i>(t) 外力</span></p>' +
-        s.formulas.map(function (f, k) { return formulaHtml(f, "(" + s.step + "." + (k + 1) + ")"); }).join("") + "</div>";
+        (symOff(c, s) ? "" : '<p class="d1-legend" aria-hidden="true">符號顏色：<span class="lm"><i>M</i>質量</span><span class="lk"><i>K</i>剛性</span><span class="lc"><i>C</i>阻尼</span><span class="lf"><i>f</i>(t) 外力</span></p>') +
+        s.formulas.map(function (f, k) { return formulaHtml(f, "(" + s.step + "." + (k + 1) + ")", isD1(location.hash)); }).join("") + "</div>";
     }
     if (s.noteIndex >= 0 && c.notes[s.noteIndex]) h += '<div class="markdown-body">' + noteMd(c.notes[s.noteIndex]) + "</div>";
     else h += '<p class="note">' + ico("info") + ' 本步驟重點見課程主筆記（見「筆記」分頁）。</p>';
@@ -1221,6 +1249,7 @@
     }
     function fill(body, i) {
       body.innerHTML = stepBodyHtml(c, c.steps[i], i);
+      body.toggleAttribute("data-nosym", symOff(c, c.steps[i]));
       d1Note(body.querySelector(".markdown-body"));
       bindLazyDetails(body, ".res-item", nestLazy);
       bindThumbs(body, c.steps[i]).then(function () { annotateTerms(body.querySelector(".markdown-body"), c); });
